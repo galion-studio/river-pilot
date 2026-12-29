@@ -107,3 +107,11 @@ Lobe Icons' license:
   DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
   OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE
   USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+Fork notice. This repository is a fork of River Pilot
+(https://github.com/riverai-org/river-pilot), by Galion Labs
+(https://github.com/galion-studio/river-pilot). Galion Labs has modified
+River Pilot with the Voice for River Pilot add-on (crates/river-pilot-voice,
+skills/voice and the desktop voice UI), Copyright 2026 Galion Labs, licensed
+under the Apache License, Version 2.0. No film or third-party voice data is
+included in this repository.

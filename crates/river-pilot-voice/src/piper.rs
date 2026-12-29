@@ -1,8 +1,9 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 Galion Labs
 //! Warm Piper mouth: one long-lived `piper --output_raw --json-input` child.
 //!
-//! Protocol, same as Galion's `voice-stack/tts-piper-stream` (MIT):
+//! Protocol, same as Galion's `voice-stack/tts-piper-stream` (Apache-2.0,
+//! (c) 2026 Galion Labs; relicensed from MIT by its author for this fork):
 //! one JSON line `{"text":"..."}` on stdin, raw s16le PCM on stdout, and a
 //! `Real-time factor:` line on stderr marks the end of that clause.
 //!

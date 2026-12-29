@@ -1,7 +1,8 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 Galion Labs
 //! Clause flush. Adapted from Galion's `voice-stack/tts-piper-stream/src/clause.rs`
-//! (MIT), same boundaries as `crates/galion-ml-voice/src/speech/clause.rs`.
+//! (Apache-2.0, (c) 2026 Galion Labs; relicensed from MIT by its author for
+//! this fork), same boundaries as `crates/galion-ml-voice/src/speech/clause.rs`.
 //!
 //! A clause is ready on `.` `!` `?` `,` `;` or a dash, or when [`CLAUSE_WORDS`]
 //! words have closed. Decimal points and thousands separators are not boundaries.

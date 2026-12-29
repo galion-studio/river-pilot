@@ -47,6 +47,25 @@
 - [Keyboard shortcuts](keyboard-shortcuts.md)
 - [Privacy](privacy.md): what leaves your machine, and deleting local history
 
+## Voice for River Pilot
+
+The fork's voice add-on (branch `voice`); the guides in the other sections are
+upstream's and unchanged.
+
+- [Voice for River Pilot](voice-for-river-pilot.md): the loopback Piper
+  service and its routes, the `voice` skill, the sidebar VOICE panel,
+  Settings → Voice, Speak replies aloud, the opt-in Chatterbox mouth, measured
+  numbers and what is not verified
+- [Testing the voice](voice-testing.md): the Test the voice bench (speaker
+  test, microphone test, the voice flow diagram), the reply speaker button,
+  the dictate mic, the voice-to-voice session and the ear sidecar
+- [Run Voice locally](run-voice-locally.md): the UI lab in a browser or an
+  isolated dev window, beside an installed River Pilot
+- [The release build](voice-release.md): the branch's `tauri build --no-bundle`
+  exe, what was checked in it, its profile and limits
+- [Voice personas](voice-personas.md): the persona list and how a persona
+  reaches the UI
+
 ---
 
 ## Working on River Pilot

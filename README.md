@@ -2,203 +2,176 @@
   <img src="apps/desktop/src-tauri/icons/liquid-glass.png" width="96" height="96" alt="River Pilot icon" />
 </p>
 
-<h1 align="center">River Pilot</h1>
+<h1 align="center">River Pilot — Galion Labs fork</h1>
 
-<p align="center">A desktop harness for teams of coding agents that keep working while you're away.</p>
+<p align="center">River Pilot with Voice for River Pilot: a local, loopback voice add-on for the desktop harness.</p>
 
-<p align="center">
-  <a href="https://github.com/riverai-org/river-pilot/releases/latest/download/River-Pilot.dmg"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/download-macos-dark.svg" /><source media="(prefers-color-scheme: light)" srcset="docs/assets/download-macos-light.svg" /><img alt="Download River Pilot for macOS" src="docs/assets/download-macos-light.svg" width="184" height="50" /></picture></a>
-  <a href="https://github.com/riverai-org/river-pilot/releases/latest/download/River-Pilot-linux-x86_64.deb"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/download-linux-dark.svg" /><source media="(prefers-color-scheme: light)" srcset="docs/assets/download-linux-light.svg" /><img alt="Download River Pilot for Linux (x86_64 .deb)" src="docs/assets/download-linux-light.svg" width="184" height="50" /></picture></a>
-  <a href="https://github.com/riverai-org/river-pilot/releases/latest/download/River-Pilot-windows-x86_64-setup.exe"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/download-windows-dark.svg" /><source media="(prefers-color-scheme: light)" srcset="docs/assets/download-windows-light.svg" /><img alt="Download River Pilot for Windows" src="docs/assets/download-windows-light.svg" width="184" height="50" /></picture></a>
-  <a href="https://github.com/riverai-org/river-pilot/releases/download/river-pilot-android/latest/river-pilot-android.apk"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/download-android-dark.svg" /><source media="(prefers-color-scheme: light)" srcset="docs/assets/download-android-light.svg" /><img alt="Download River Pilot for Android" src="docs/assets/download-android-light.svg" width="184" height="50" /></picture></a>
-</p>
+## What this fork is
 
-<p align="center">
-  <a href="#install">More downloads</a> (.rpm, ARM64, .msi, install scripts) ·
-  <a href="docs/use-river-pilot-from-your-phone.md">iPhone and pairing</a> ·
-  <a href="docs/README.md">Docs</a>
-</p>
+This is the Galion Labs fork of [River Pilot](https://github.com/riverai-org/river-pilot),
+the desktop harness for teams of coding agents by River AI Inc. It lives at
+[galion-studio/river-pilot](https://github.com/galion-studio/river-pilot) on branch
+`voice`, branched from upstream `main` at `14b0231`, and adds one thing:
+**Voice for River Pilot**, a local voice add-on.
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/warp-team-dark.png" />
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/warp-team-light.png" />
-    <img alt="River Pilot multi-agent warp with Captain chat and shared live plan" src="docs/assets/warp-team-light.png" width="100%" />
-  </picture>
-</p>
+Upstream River Pilot — daemon-owned threads, warps, delegation, hosts, the CLI,
+providers, the phone apps — works as [upstream documents](https://github.com/riverai-org/river-pilot#readme);
+this fork changes none of that, and the guides under `docs/` other than the voice pages
+are upstream's. This fork is not affiliated with or endorsed by River AI Inc.
 
-River Pilot is not a code editor. It runs teams of coding agents across many
-projects, on your own machines. Each piece of work is a **thread**: an agent
-with its own conversation, folder or git worktree, scratchpad, plans and pull
-requests. Threads run inside `river-pilot-daemon`, not in the window, so they
-keep going when you close the app, and a restart or an update resumes the
-turns it interrupted. Threads on a remote server keep working while your
-laptop sleeps.
+## What the voice add-on does
 
-Group threads into **warps**, let them delegate to each other, and make a
-thread **persistent** so it keeps watch between your messages. Link a Linux
-server or cloud VM as a **host** and run threads there as easily as on your
-laptop. Follow and steer all of it from the app.
+- **A loopback voice service and a `voice` skill** — `crates/river-pilot-voice`, a small
+  Rust crate with no new third-party dependencies: `voice-serve` binds `127.0.0.1:7891`
+  and answers `GET /health`, `POST /say` (text in, 24 kHz mono WAV out) and `POST /mic`
+  (the microphone mute flag); `voice-cli` checks the service and says a line from a
+  shell; `voice-bench` runs a fixed 10-line corpus; `skills/voice/SKILL.md` is the skill
+  a thread loads to make a line audible.
+- **A sidebar VOICE panel** — always shown above Backlog: service status (**Voice
+  ready** / **Voice offline**, polled every 3 s), the persona, the mouth and voice, the
+  mic toggle and a button to the settings page.
+- **Settings → Voice** — the service status and URL (loopback only), the persona
+  (`galion-one`, the product voice — a register, not a different mouth), the mouth
+  (Piper on the CPU by default, or `VOICE_MOUTH=chatterbox` for a local clone sidecar
+  on `127.0.0.1:7886`; sidecar, weights and reference clip are not in this repository),
+  the mic flag, **Speak replies aloud** with its **What is spoken** explainer, and the
+  **Test the voice** bench: the six-stage flow diagram (`Mic → VAD → Ear → Thread →
+  Mouth → Speaker`), a **Speaker test** (a phrase goes to `/say` and plays; the card
+  shows duration, mouth, voice and round trip) and a **Microphone test** (up to 6 s, a
+  level meter, a speech/silence verdict, and a Vosk transcript when the ear runs).
+- **Voice in a thread** — a speaker button on every finished reply (**Speak this reply**
+  / **Stop speaking**), a dictate mic in the prompt field (up to 15 s, appended to the
+  draft without sending), and **Start voice-to-voice session**: listen, ear, the
+  focused thread answers, the reply is spoken, listen again; talking over the reply
+  (barge-in) stops it. Dictation and voice-to-voice need the ear running.
+- **An optional ear** — a loopback Vosk HTTP sidecar on `127.0.0.1:7895` (`GET /health`,
+  `POST /hear` → text), outside this repository; without it the mouth still speaks and
+  the microphone test still measures level.
+- **Local by construction** — every listener binds `127.0.0.1` only, a non-loopback
+  URL is refused, and voice settings live on the device (`localStorage`, key
+  `riverPilot.voice.v1`), not in River Pilot's config or daemon. The add-on leaves the
+  daemon and the model providers untouched.
 
-Agents can spawn new threads, manage warps, send messages, answer questions
-and operate the whole River Pilot harness via tool calls. Build agent teams and delegate
-responsibilities across multiple model families to complete large complex tasks.
-For huge projects, ask your agent to "plan a warp", then watch your team collaborate!
+## Numbers we measured
 
-## What you get
+Runs of `voice-bench` on a CPU-only laptop, 2026-12-28 (Piper mouth, 10 lines × 3
+runs), recorded in
+[Voice for River Pilot](docs/voice-for-river-pilot.md#measured-2026-12-28-cpu-only-laptop):
 
-- **Your models, your keys.** OpenAI, Anthropic, Google, OpenRouter, Groq,
-  DeepSeek, xAI and more, any OpenAI-compatible server, or a local model in
-  Ollama or LM Studio. River Pilot calls each provider's API directly, with no
-  account and no server of its own in between.
-- **Tuned for most major model providers.** River Pilot supports most providers' native
-  endpoints, including `/v1/chat/completions`, `/v1/responses`, `/v1/messages`
-  and Gemini's Interactions API.
-  It also uses a custom compaction engine that works consistently across models,
-  and has been tuned for running over many compactions.
-- **Threads that outlive the window.** The daemon owns every agent loop,
-  independent of the window.
-- **Many agents at once.** Warps group the threads of one workstream. Threads
-  spawn workers, delegate plans, ask a reviewer for a verdict, and watch each
-  other settle. A Chief of Staff thread can run your projects and bring you
-  only what needs you.
-- **Git built in.** A worktree per thread, pull requests followed from CI to
-  the merge queue, and, if you turn it on, merged worktrees cleaned up.
-- **One list of what needs you.** Questions, approvals and PRs to merge from
-  every thread and host, on the desktop and on your phone.
+| Piper mouth (default) | Measured |
+| :-- | --: |
+| Cold start: spawn to first PCM, once (model load) | 5,018 ms |
+| First audio, warm, median over 10 lines | **60 ms** (36–108 ms) |
+| Real-time factor, median | **0.077** |
+| Synthesis per line, median | 60–168 ms |
 
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/needs-you-dark.png" />
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/needs-you-light.png" />
-    <img alt="River Pilot Chief of Staff decision dock and Needs you status board" src="docs/assets/needs-you-light.png" width="100%" />
-  </picture>
+On a busy machine (3–5 of 16 logical cores busy), a 10 × 10 run measured median first
+audio **80 ms** (p95 144 ms, max 311 ms) and median RTF **0.0838** — inside the
+add-on's gates (< 200 ms, < 0.3).
 
-- **Your machines.** Link hosts over SSH. Every thread on every host shows in
-  one window, and a thread runs where its code and credentials are.
-- **Your phone.** The iPhone and Android apps connect to your computer end to
-  end encrypted: directly when they can, otherwise through a relay that can't
-  read the traffic. The default is n0.computer's public relays; you can use
-  your own or none ([Phones](docs/privacy.md#phones)).
-- **Private by default.** Your threads stay on your machines. River Pilot talks to
-  the model providers you choose, to GitHub for updates and, during setup, to a
-  hosted account's service to check its launch offer. The published desktop,
-  iPhone and Android apps report which pages and actions you use, and the
-  desktop app which models, never your work. The desktop app asks at first
-  launch, with the box already ticked, and has a switch for it. The phone apps
-  have neither ([Privacy](docs/privacy.md)).
-- **Open source.** Apache-2.0, built in Rust and React.
+The opt-in Chatterbox clone mouth is not conversational: warm median RTF of **1.771**
+over 5 lines (1.689–2.356) — about 23× Piper's RTF and 34× slower to first sound — a
+126.74 s cold start to `/health` ready, and 300–600-character lines through the service
+took 25.5 s and 34.6 s idle (183–292 s under load). Keep Piper as the mouth.
 
-## Install
+## Quick start
 
-| Platform | Download | Other ways to install |
-| :-- | :-- | :-- |
-| **macOS**<br><sub>Apple silicon, macOS 14 or newer</sub> | **[River-Pilot.dmg](https://github.com/riverai-org/river-pilot/releases/latest/download/River-Pilot.dmg)** | [`install.sh`](docs/install.md#from-a-terminal) from a terminal |
-| **Windows**<br><sub>Windows 10 or 11, x86_64 (Windows 11 on ARM64 through emulation)</sub> | **[Installer (.exe)](https://github.com/riverai-org/river-pilot/releases/latest/download/River-Pilot-windows-x86_64-setup.exe)** | [.msi](https://github.com/riverai-org/river-pilot/releases/latest/download/River-Pilot-windows-x86_64.msi) · [.zip](https://github.com/riverai-org/river-pilot/releases/latest/download/River-Pilot-windows-x86_64.zip) · [PowerShell](docs/install.md#from-powershell) |
-| **Linux**<br><sub>glibc 2.35 and WebKitGTK 4.1 or newer</sub> | x86_64: **[.deb](https://github.com/riverai-org/river-pilot/releases/latest/download/River-Pilot-linux-x86_64.deb)** · **[.rpm](https://github.com/riverai-org/river-pilot/releases/latest/download/River-Pilot-linux-x86_64.rpm)**<br>ARM64: **[.deb](https://github.com/riverai-org/river-pilot/releases/latest/download/River-Pilot-linux-aarch64.deb)** · **[.rpm](https://github.com/riverai-org/river-pilot/releases/latest/download/River-Pilot-linux-aarch64.rpm)** | [`install.sh`](docs/install.md#rootless-per-user-install-installsh): no root, updates itself |
-| **Android**<br><sub>Android 8 or newer</sub> | **[river-pilot-android.apk](https://github.com/riverai-org/river-pilot/releases/download/river-pilot-android/latest/river-pilot-android.apk)** | [Pair it with your computer](docs/use-river-pilot-from-your-phone.md) |
-| **iPhone** | TestFlight | [Build it with Xcode](apps/ios/README.md) |
+**The app** builds as upstream says: [Building River Pilot](docs/building.md)
+(Node 22+, Rust 1.97.1 via `rust-toolchain.toml`, pinned `pnpm`); upstream's
+[install guide](docs/install.md) covers downloads and requirements. No fork installers.
 
-`.deb` and `.rpm` installs update through your package manager. The other
-desktop installs update themselves, and the Android app offers each new
-release ([Updates](docs/updates.md)). The [install guide](docs/install.md) has
-each platform's requirements, how to verify a download, and what Windows
-SmartScreen shows for an installer that is not Authenticode-signed. Every
-build is on the [Releases page](https://github.com/riverai-org/river-pilot/releases).
-
-**Install scripts.** Both check the release's signature, so install `minisign`
-first; on macOS and Windows a signed-in GitHub CLI also works. The install
-guide lists each system's packages.
+**The voice service.** From the repository root:
 
 ```sh
-# macOS, a Linux desktop, or a Linux server without one (installs the daemon)
-curl -fsSL https://raw.githubusercontent.com/riverai-org/river-pilot/main/install.sh | sh
+# the mouth: 127.0.0.1:7891, loopback only
+cargo run --release -p river-pilot-voice --bin voice-serve
+
+# in another shell: check it, say a line, then try the bench
+cargo run --release -p river-pilot-voice --bin voice-cli -- health
+cargo run --release -p river-pilot-voice --bin voice-cli -- say "Hi. I'm here." --out voice-out/hi.wav
+cargo run --release -p river-pilot-voice --bin voice-bench -- --runs 3
 ```
 
-```powershell
-irm https://raw.githubusercontent.com/riverai-org/river-pilot/main/install.ps1 | iex
-```
+It needs Piper (`piper` / `piper.exe`) and a voice model (`en_US-ljspeech-medium.onnx`
+with its `.json`), found beside the service executable, on `PATH` or in the current
+folder; `VOICE_PIPER_EXE`, `VOICE_PIPER_MODEL`, `VOICE_ADDR` and `VOICE_MOUTH` override
+— table and contract in [Voice for River Pilot](docs/voice-for-river-pilot.md#run-it).
 
-**Servers.** From your computer, add any Linux x86_64 or aarch64 machine you
-reach over SSH in **Settings → Hosts**: River Pilot checks it and offers to
-install or update `river-pilot-daemon` there. `river-pilot daemon install <host>`
-does the same from a terminal. See [Hosts](docs/hosts.md).
+**The release build.** From `apps/desktop`, after the frontend is built,
+`tauri build --no-bundle` produces one exe with the frontend embedded (~113 MB) — a
+branch build, not the installed River Pilot: same app identifier, so launch it with its
+own data folders. Recipe, checks and limits: [The release build](docs/voice-release.md).
 
-**Phone.** Open the APK on your Android phone and allow the install when
-Android asks, then
-[pair the phone with your computer](docs/use-river-pilot-from-your-phone.md).
+**The ear.** The microphone pieces (the microphone test's transcript, the dictate mic,
+the voice-to-voice session) need the loopback Vosk ear sidecar on `http://127.0.0.1:7895`,
+outside this repository — see [Testing the voice](docs/voice-testing.md#the-ear).
 
-**From source.** The desktop app, the daemon and the phone apps all build from
-this repository: see [Building River Pilot](docs/building.md).
+## Docs
 
-## First run
+| Document | What it covers |
+| :-- | :-- |
+| [Voice for River Pilot](docs/voice-for-river-pilot.md) | The add-on: service contract and errors, environment variables, the Settings → Voice page, Speak replies aloud, the opt-in Chatterbox mouth, measured numbers, what is not verified, credits |
+| [Testing the voice](docs/voice-testing.md) | Settings → Voice → Test the voice (speaker test, microphone test, the voice flow diagram), the reply speaker button, the dictate mic, the voice-to-voice session and the ear |
+| [Run Voice locally](docs/run-voice-locally.md) | Trying the voice pieces beside an installed River Pilot: the UI lab in a browser, or the fork's own dev window isolated on disk |
+| [The release build](docs/voice-release.md) | The branch's release exe: what it is, how to build it, what was checked in it, the profile it needs, and its limits |
+| [Voice personas](docs/voice-personas.md) | The persona list (`galion-one` only) and how a persona reaches the UI |
+| [All docs](docs/README.md) | The index of every guide in the tree, upstream's included ([upstream index](https://github.com/riverai-org/river-pilot/blob/main/docs/README.md)) |
 
-River Pilot asks for a working folder, then for model access, then offers to start
-a first thread that writes `hello-river-pilot.txt`, so you can see an agent work.
+## Scope and limits
 
-For model access, choose **Use your own providers** and add one in
-**Settings → Providers**:
+- **Verified.** The voice test suites pass (300/300 across crate and desktop at the
+  time of writing); `tsc --noEmit`, ESLint and Prettier are clean. In isolated profiles
+  the release exe's window showed the bench, the composer controls and reply speaker
+  buttons; the speaker test spoke through a real voice service and the microphone test
+  ran on a fake media device ([The release build](docs/voice-release.md)).
+- **Not verified: a real microphone end to end.** The ear path was measured with bench
+  clips and the microphone test with a fake media device; a person speaking through
+  dictation or a voice-to-voice session in the window has not been recorded.
+- **Not verified: the clone mouth's sound or speed.** Nobody has listened to its output
+  or run speech recognition on it; no latency gate has passed, and word-level
+  completeness was not checked. A long line holds the single engine (a second `/say`
+  answers `409 busy`), and the sidecar's token cap is a silent ~40 s audio ceiling.
+- **Nothing private is in the repository.** No film voice, no clone weights and no
+  reference clip are in this tree; the fork carries only the product persona,
+  `galion-one`. The Chatterbox sidecar and the ear live outside the repository.
+- **Windows so far, and a branch build.** The add-on was built and measured on Windows
+  with Piper on the CPU (the clone POC used a CUDA sidecar), not on macOS or Linux.
+  The release exe is unsigned (`version` `0.0.0-dev`), has no installer and shares the
+  installed River Pilot's app identifier — read
+  [The release build](docs/voice-release.md) before launching it.
+- **Upstream belongs upstream.** Threads, warps, hosts, providers, the daemon and the
+  phone apps are upstream's behaviour and unchanged here; report issues to
+  [upstream](https://github.com/riverai-org/river-pilot/issues). The full upstream
+  `vitest` run still reports its pre-existing Windows-host failures, none in a voice
+  file.
 
-- an API key for OpenAI, Anthropic, Google, OpenRouter or another listed
-  provider;
-- **Custom**: any OpenAI-compatible server, by its base URL and key;
-- a local server: Ollama or LM Studio.
+## Credits & licence
 
-River Pilot also detects `OPENROUTER_API_KEY`, `OPENAI_API_KEY`,
-`ANTHROPIC_API_KEY` or `GEMINI_API_KEY` in its launch environment until you
-save a provider list. Builds that include ChatGPT sign-in can use
-a ChatGPT plan instead, and the first-run screen may offer a hosted sign-in.
-All of these are optional: River Pilot works fully with your own keys.
-[Connect a model](docs/providers.md) covers every option.
+River Pilot is licensed under the [Apache License, Version 2.0](LICENSE). Upstream
+River Pilot is Copyright 2026 River AI Inc.; the fork's modifications are Copyright
+2026 Galion Labs. [LICENSE](LICENSE) keeps upstream's copyright and the Apache-2.0
+text; [NOTICE](NOTICE) carries upstream's attributions and the fork statement.
 
-## Voice for River Pilot
+Third-party work the voice add-on uses or follows (exact scope in the credits of
+[Voice for River Pilot](docs/voice-for-river-pilot.md#credits) and
+[Testing the voice](docs/voice-testing.md#credits)):
 
-This fork adds a local voice add-on: a loopback Piper text-to-speech service
-(`crates/river-pilot-voice`) with `/health`, `/say` and `/mic`, and a `voice`
-skill, so a thread can make a line audible. The sidebar VOICE panel, above
-Backlog, and **Settings → Voice** carry the `galion-one` product voice,
-the mic mute flag and an opt-in Chatterbox mouth;
-Piper on the CPU stays the default. Settings → Voice has a speaker and
-microphone test bench, replies carry a speaker button, the prompt field has a
-dictate button and a voice-to-voice session toggle (needs the local Vosk ear
-sidecar, described in [Testing the voice](docs/voice-testing.md)).
-On a CPU-only laptop the bench measured
-60 ms to first audio (median, warm) at RTF 0.077. See
-[Voice for River Pilot](docs/voice-for-river-pilot.md) for the contract, the
-measured numbers, [how to run it](docs/run-voice-locally.md) beside an installed River Pilot.
-
-## Documentation
-
-- [Install River Pilot](docs/install.md) and [Onboarding](docs/onboarding.md)
-- [Connect a model](docs/providers.md)
-- [Using River Pilot](docs/using-river-pilot.md): threads, messages, questions, search,
-  split view
-- [Agents working together](docs/agents.md): warps, persistent threads,
-  reviewers, pull requests
-- [Notifications, Needs you and the Status board](docs/status-board.md)
-- [Chief of Staff](docs/chief-of-staff.md)
-- [Hosts](docs/hosts.md) and [The daemon and the CLI](docs/daemon-and-cli.md)
-- [Use River Pilot from your phone](docs/use-river-pilot-from-your-phone.md)
-- [Privacy](docs/privacy.md)
-
-[All docs](docs/README.md) has the full list.
-
-## Troubleshooting
-
-River Pilot is open source. If you run into issues, ask your agent to help fix it!
-`cmd+shift+d` (Ctrl+Shift+D on Windows and Linux) opens a debug thread on this
-machine.
+- **Piper** — the `piper` CLI and the `en_US-ljspeech-medium` voice, MIT (the LJ Speech
+  voice is public domain; Piper's espeak-ng data, GPL-3.0, ships beside it and is not
+  redistributed here). **ONNX Runtime** (MIT) ships beside Piper, not in this repository.
+- **Resemble AI Chatterbox** — MIT for the code; not vendored — the opt-in clone mouth
+  only talks to a local sidecar outside this repository.
+- **Vosk** — Apache-2.0 (Alpha Cephei, `libvosk`); the ear sidecar, outside this
+  repository.
+- **Galion `voice-stack/tts-piper-stream`** — Copyright 2026 Galion Labs, Apache-2.0:
+  the clause splitter (`crates/river-pilot-voice/src/clause.rs`) and the warm-Piper
+  line protocol (`src/piper.rs`) are adapted from it.
 
 ## Contributing
 
-River Pilot is open source under Apache-2.0 — read it, build it
-([Building River Pilot](docs/building.md)), and fork it freely. Report bugs and
-feature requests in
-[GitHub Issues](https://github.com/riverai-org/river-pilot/issues) and report
-security issues privately as [SECURITY.md](SECURITY.md) describes.
-Because the codebase moves fast, we do not accept unsolicited pull requests;
-see [CONTRIBUTING.md](CONTRIBUTING.md) for our pull-request policy.
-
-## License
-
-River Pilot is licensed under the [Apache License, Version 2.0](LICENSE). See
-[NOTICE](NOTICE) for copyright and third-party attributions.
+This is the Galion Labs fork (`galion-studio/river-pilot`, branch `voice`), not the
+upstream project. Upstream's policy applies there: open a
+[GitHub issue](https://github.com/riverai-org/river-pilot/issues) first, as
+[CONTRIBUTING.md](CONTRIBUTING.md) explains; upstream does not accept unsolicited pull
+requests. Report security issues privately as [SECURITY.md](SECURITY.md) describes.
+Nothing from this fork has been proposed upstream yet.

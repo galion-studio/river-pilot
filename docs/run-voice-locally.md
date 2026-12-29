@@ -8,6 +8,10 @@ browser (Route A), or the **fork's own desktop window**, isolated on disk
 Everything below was read in the source or run on Windows; nothing here touches
 the installed app, its data, or the live Galion stack on `127.0.0.1:7881`.
 
+For the release exe of this branch (frontend embedded, no dev server on 1420),
+see [The release build](voice-release.md) - what it is, how to build it, and
+the identifier/profile note.
+
 ## What isolates a dev window, from the code
 
 | Setting | What it really does |

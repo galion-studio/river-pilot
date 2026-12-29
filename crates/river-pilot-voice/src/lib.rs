@@ -6,8 +6,9 @@
 //! default `http://127.0.0.1:7886/say`). Nothing leaves this machine; the
 //! server binds `127.0.0.1` only.
 //!
-//! Portions of this crate are adapted from Galion's MIT-licensed
-//! `voice-stack/tts-piper-stream` crate (c) 2026 Galion Labs — see the header
+//! Portions of this crate are adapted from Galion's own
+//! `voice-stack/tts-piper-stream` crate (c) 2026 Galion Labs, Apache-2.0
+//! (relicensed from MIT by its author for this fork) — see the header
 //! of `clause.rs` and `piper.rs`.
 
 pub mod chatterbox;

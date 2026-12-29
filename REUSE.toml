@@ -263,27 +263,21 @@ SPDX-License-Identifier = "MIT"
 
 # Voice for River Pilot (this fork's voice add-on): the crate, its docs and the
 # skill. New work by Galion Labs under Apache-2.0. The clause splitter and the
-# warm-Piper line protocol files are adapted from Galion's MIT-licensed
-# voice-stack/tts-piper-stream crate; those two keep MIT.
+# warm-Piper line protocol files are adapted from Galion's
+# voice-stack/tts-piper-stream crate, relicensed from MIT to Apache-2.0 by its
+# author for this fork.
 [[annotations]]
 path = [
     "crates/river-pilot-voice/**",
     "skills/voice/**",
     "docs/voice-for-river-pilot.md",
+    "docs/voice-testing.md",
+    "docs/voice-release.md",
     "docs/run-voice-locally.md",
 ]
 precedence = "override"
 SPDX-FileCopyrightText = "2026 Galion Labs"
 SPDX-License-Identifier = "Apache-2.0"
-
-[[annotations]]
-path = [
-    "crates/river-pilot-voice/src/clause.rs",
-    "crates/river-pilot-voice/src/piper.rs",
-]
-precedence = "override"
-SPDX-FileCopyrightText = "2026 Galion Labs"
-SPDX-License-Identifier = "MIT"
 
 # Voice for River Pilot (this fork's voice add-on): the desktop app's side of it.
 # The VOICE panel and its stylesheet, the device-local voice state, the client of
@@ -298,6 +292,8 @@ path = [
     "apps/desktop/src/Voice*.tsx",
     "apps/desktop/src/voice*.css",
     "apps/desktop/src/voiceSpeak.ts",
+    "apps/desktop/src/hearClient.ts",
+    "apps/desktop/src/ReplySpeaker.tsx",
     "apps/desktop/tests/voice-*.test.ts*",
     "docs/voice-personas.md",
 ]

@@ -527,9 +527,10 @@ A River Pilot built from this fork carries the skill already.
   public domain. Its CLI ships espeak-ng data (GPL-3.0) beside it; this
   repository does not redistribute that data.
 - **ONNX Runtime** — MIT (shipped beside Piper, not in this repository).
-- **Galion `voice-stack/tts-piper-stream`** (c) 2026 Galion Labs — MIT: the
-  clause splitter (`src/clause.rs`) and the warm-Piper line protocol
-  (`src/piper.rs`, the `Real-time factor:` boundary) are adapted from it.
+- **Galion `voice-stack/tts-piper-stream`** (c) 2026 Galion Labs — Apache-2.0
+  (relicensed from MIT by its author for this fork): the clause splitter
+  (`src/clause.rs`) and the warm-Piper line protocol (`src/piper.rs`, the
+  `Real-time factor:` boundary) are adapted from it.
 - **Resemble AI Chatterbox** — MIT for the code (`resemble-ai/chatterbox`,
   copyright 2025 Resemble AI). Not vendored: the opt-in clone mouth only
   talks to a local sidecar that lives outside this repository.
