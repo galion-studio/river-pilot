@@ -5,7 +5,7 @@ The fork's River Pilot built as a release app: the desktop executable made by
 (`apps/desktop/dist`, built by `vite build`). The webview loads the built
 assets from the app itself; no dev server runs and `127.0.0.1:1420` does not
 have to be open. This is the exe to test the voice pieces of this branch with,
-and it is the one that carries the voice features of wave 6 and wave 7.
+and it is the one that carries the voice features of waves 6 and 7, plus the wave-10 import persona / import voice buttons.
 
 It is not the installed River Pilot and not a packaged app: it is the branch's
 own `river-pilot.exe`, carrying the same application identifier, so launch it
@@ -16,9 +16,9 @@ with its own data folders (see "The profile" below).
 | | |
 |---|---|
 | File | `river-pilot.exe`, 118,922,752 bytes (113.41 MB) |
-| SHA-256 | `B8B084F8B7D7ACBD31183886870B41357CE690C7F47AAF3CC45BF759A44AA61C` |
-| Fork | branch `voice`, commit `67e05f8` ("Voice for River Pilot: wave 7 - fix the wave-6 review findings"); the exe was built from a clean tree at that commit |
-| Built | 2026-12-29 21:53 local, `tauri build --no-bundle` with the frontend built by `vite build` |
+| SHA-256 | `DC0BD7BC764178A7C3EDB3CDAE866D13F687993FB7EFCAC16AF01AFAF5EDB9D9` |
+| Fork | branch `voice`, commit `c98cb3d` ("Voice for River Pilot: import persona and import voice in Settings -> Voice"); the exe was built from a clean tree at that commit |
+| Built | 2026-12-30 00:16 local, `tauri build --no-bundle` with the frontend built by `vite build` |
 
 - `apps/desktop/src-tauri/tauri.conf.json` sets `build.frontendDist` to
   `../dist` and `build.devUrl` to `http://127.0.0.1:1420`, and has no
@@ -93,7 +93,7 @@ bytes, and the build log says
 
 ## What ends up in it
 
-Everything the branch carries from wave 6 and wave 7 is in the embedded
+Everything the branch carries from wave 6, wave 7 and wave 10 is in the embedded
 frontend, in the release webview where the dev window has it:
 
 - **Settings -> Voice -> "Test the voice"** - the Voice flow diagram
@@ -127,7 +127,7 @@ the nest's `voice\bench\`): `W8-RELEASE-AUDIT.md`, `W8-RELEASE-GATES.md`,
 `W8-RELEASE-COPY.md`, `W8-RELEASE-SMOKE-SCRIPT.md`,
 `W8-RELEASE-VOICE-ROUNDTRIP.md`, `W8-RELEASE-LAUNCHER.md`,
 `W8-RELEASE-INSTALLER.md`, and `W8-RELEASE-LIVE-UI.md`. What they establish
-about the exe as built at `67e05f8`:
+about the exe as built at `c98cb3d`:
 
 - **It embeds the frontend (`W8-RELEASE-AUDIT.md`).** The exe contains the
   full `apps/desktop/dist` of 21:49:03 (265 files, 12,028,933 B): 264 of the
@@ -148,7 +148,7 @@ about the exe as built at `67e05f8`:
   inert compile-time config data (the embedded `devCsp` string and `dev_url`
   value); nothing in the exe needs a dev server.
 - **It matches the tree (`W8-RELEASE-GATES.md`).** A fresh `vite build` from
-  the clean tree at `67e05f8` reproduces `apps/desktop/dist` byte-for-byte
+  the clean tree at `c98cb3d` reproduces `apps/desktop/dist` byte-for-byte
   (265/265 files, same manifest sha256, twice); the exe was linked four
   minutes after that dist; `tsc --noEmit` exits 0 and
   `cargo test -p river-pilot-voice` passes 42/42.

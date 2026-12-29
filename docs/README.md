@@ -59,6 +59,8 @@ upstream's and unchanged.
 - [Testing the voice](voice-testing.md): the Test the voice bench (speaker
   test, microphone test, the voice flow diagram), the reply speaker button,
   the dictate mic, the voice-to-voice session and the ear sidecar
+- [Importing a persona or a voice](voice-import.md): persona and voice card JSON
+  files, stored on this device only
 - [Run Voice locally](run-voice-locally.md): the UI lab in a browser or an
   isolated dev window, beside an installed River Pilot
 - [The release build](voice-release.md): the branch's `tauri build --no-bundle`
