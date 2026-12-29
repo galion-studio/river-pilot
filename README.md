@@ -48,7 +48,7 @@ are upstream's. This fork is not affiliated with or endorsed by River AI Inc.
   `POST /hear` → text), outside this repository; without it the mouth still speaks and
   the microphone test still measures level.
 - **Local by construction** — every listener binds `127.0.0.1` only, a non-loopback
-  URL is refused, and voice settings live on the device (`localStorage`, key
+  URL is ignored and the loopback default used, and voice settings live on the device (`localStorage`, key
   `riverPilot.voice.v1`), not in River Pilot's config or daemon. The add-on leaves the
   daemon and the model providers untouched.
 
@@ -98,7 +98,7 @@ folder; `VOICE_PIPER_EXE`, `VOICE_PIPER_MODEL`, `VOICE_ADDR` and `VOICE_MOUTH` o
 — table and contract in [Voice for River Pilot](docs/voice-for-river-pilot.md#run-it).
 
 **The release build.** From `apps/desktop`, after the frontend is built,
-`tauri build --no-bundle` produces one exe with the frontend embedded (~113 MB) — a
+`pnpm exec tauri build --no-bundle` produces one exe with the frontend embedded (~113 MB) — a
 branch build, not the installed River Pilot: same app identifier, so launch it with its
 own data folders. Recipe, checks and limits: [The release build](docs/voice-release.md).
 
@@ -119,13 +119,16 @@ outside this repository — see [Testing the voice](docs/voice-testing.md#the-ea
 
 ## Scope and limits
 
-- **Verified.** The voice test suites pass (300/300 across crate and desktop at the
-  time of writing); `tsc --noEmit`, ESLint and Prettier are clean. In isolated profiles
+- **Verified.** The voice test suites pass: `cargo test -p river-pilot-voice` 42/42,
+  and the desktop voice suites 79/79 (82/82 explicit voice tests) as recorded in
+  [Voice for River Pilot](docs/voice-for-river-pilot.md); `tsc --noEmit`, ESLint and
+  Prettier are clean. In isolated profiles
   the release exe's window showed the bench, the composer controls and reply speaker
   buttons; the speaker test spoke through a real voice service and the microphone test
   ran on a fake media device ([The release build](docs/voice-release.md)).
-- **Not verified: a real microphone end to end.** The ear path was measured with bench
-  clips and the microphone test with a fake media device; a person speaking through
+- **Not verified: a real microphone end to end.** The ear path was measured with a Piper
+  bench clip (1.22 s in 424 ms — see [Testing the voice](docs/voice-testing.md#the-ear))
+  and the microphone test with a fake media device; a person speaking through
   dictation or a voice-to-voice session in the window has not been recorded.
 - **Not verified: the clone mouth's sound or speed.** Nobody has listened to its output
   or run speech recognition on it; no latency gate has passed, and word-level

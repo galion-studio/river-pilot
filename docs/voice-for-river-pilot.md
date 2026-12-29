@@ -114,14 +114,8 @@ reference docs from this public tree.
 - **Measured outside this repository:** the Chatterbox POC, the end-to-end
   run through `voice-serve` and the wave-5 bench notes are local, not in git;
   the numbers are quoted under "The opt-in Chatterbox mouth" and above.
-- **Still open:** see "What is not verified" below. 18 of the 20 wave-5 reports
-  are on disk in the nest's `voice\bench` (`W5-SUMMARY.md` rolls up the first
-  15; `W5-HOOK-REVIEW.md` and `W5-RELEASE-BUILD.md` landed after it); the
-  upstream draft refresh and the docs sync themselves did not write report
-  files. `W5-SUMMARY.md` called the tree not ready to commit until the two
-  in-tree fixes were measured and the gates re-run; the lead's re-measure and
-  re-run are recorded above, and the work is committed at `c11b8f4` and
-  `846e9ae`.
+- **Still open:** see "What is not verified" below. The bench notes are kept
+  outside this repository; the work recorded here is committed on the `voice` branch.
 
 ## Run it
 
@@ -448,9 +442,12 @@ Warm Piper on the CPU stays the default mouth. `VOICE_MOUTH=chatterbox` on
 
 ## What is not verified
 
-- **The ear.** Nothing here listens: there is no microphone capture, no Vosk
-  and no `/hear`. `POST /mic` is a mute flag, not a recorder. The gap p50
-  still needs a real mic loop.
+- **The ear end to end with a real microphone.** The microphone pieces talk to a
+  loopback Vosk ear sidecar outside this repository (`GET /health`, `POST /hear` on
+  `http://127.0.0.1:7895`; see `docs/voice-testing.md`). The ear path was measured
+  with a Piper clip (1.22 s in 424 ms); the microphone test ran on a fake media
+  device. A person speaking through dictation or a voice-to-voice session in the
+  window has not been recorded.
 - **The Chatterbox mouth — sound.** Nobody has listened to the clone's output
   and no ASR was run on it (the 5/5 Vosk check covers Piper lines only). No
   latency gate has passed for the clone (RTF above 1: 6.90–10.77 on the long

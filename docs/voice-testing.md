@@ -107,9 +107,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\voice\start-hear.ps1 -Stop
   `http://tauri.localhost`, `http://localhost:1420`), so the window can call it
   directly: the page sends `POST /hear` cross-origin after an `OPTIONS`
   preflight (204). Audio stays in memory: nothing is written to disk.
-- In the nest's measurement a 1.22 s Piper clip took 424 ms (a 1.24 s clip
+- In our measurement a 1.22 s Piper clip took 424 ms (a 1.24 s clip
   442 ms; 2 s of silence 229 ms) — about a third of real time on this CPU.
-  The measured numbers are recorded in the nest's bench report, not here.
 
 **Pointing the app at another URL is device-local.** The app reads the ear's
 address from its device-local voice settings: `hearUrl`, default
