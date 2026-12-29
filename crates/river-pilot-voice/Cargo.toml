@@ -1,0 +1,9 @@
+[package]
+name = "river-pilot-voice"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "Voice for River Pilot: a small loopback text-to-speech service for River Pilot, with a Piper mouth on the CPU."
+
+[dependencies]
+river-pilot-process = { path = "../process" }

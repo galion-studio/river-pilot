@@ -50,6 +50,7 @@ import { HostsSettings } from './HostsSettings';
 import { ActiveSharesSettings } from './SharePopover';
 import { ByoShareSettings } from './ByoShareSettings';
 import { MemoryUsageSettings } from './MemoryUsageSettings';
+import { VoiceSettings } from './VoiceSettings';
 import { EditorFontSetting } from './EditorFontSetting';
 import { FullScreenSetting } from './FullScreenSetting';
 import { setOpenDevServers, useOpenDevServers } from './devServer';
@@ -153,6 +154,7 @@ const PAGES = [
   ['phones', 'Phones'],
   ['sharing', 'Sharing'],
   ['privacy', 'Privacy'],
+  ['voice', 'Voice'],
   ['keys', 'Keyboard'],
   ['about', 'About'],
 ] as const;
@@ -1415,6 +1417,11 @@ export function Settings({
                   }
                   go={(target) => reveal(target.page, target.group)}
                 />
+              </SettingsPage>
+            )}
+            {shown('voice') && (
+              <SettingsPage {...page('voice')} reveal={reveal}>
+                <VoiceSettings />
               </SettingsPage>
             )}
             {shown('keys') && (

@@ -150,6 +150,18 @@ a ChatGPT plan instead, and the first-run screen may offer a hosted sign-in.
 All of these are optional: River Pilot works fully with your own keys.
 [Connect a model](docs/providers.md) covers every option.
 
+## Voice for River Pilot
+
+This fork adds a local voice add-on: a loopback Piper text-to-speech service
+(`crates/river-pilot-voice`) with `/health`, `/say` and `/mic`, and a `voice`
+skill, so a thread can make a line audible. The sidebar VOICE panel, above
+Backlog, and **Settings → Voice** carry the `galion-one` product voice,
+the mic mute flag and an opt-in Chatterbox mouth;
+Piper on the CPU stays the default. On a CPU-only laptop the bench measured
+60 ms to first audio (median, warm) at RTF 0.077. See
+[Voice for River Pilot](docs/voice-for-river-pilot.md) for the contract, the
+measured numbers, [how to run it](docs/run-voice-locally.md) beside an installed River Pilot.
+
 ## Documentation
 
 - [Install River Pilot](docs/install.md) and [Onboarding](docs/onboarding.md)

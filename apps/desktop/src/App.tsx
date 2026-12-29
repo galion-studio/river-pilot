@@ -333,6 +333,7 @@ import {
   failFlagChange,
   uploadsSettled,
   useAllHeldAnswers,
+  useOutbox,
   withdrawSends,
 } from './outbox';
 import { quitAfterSaving, setQuitHandler } from './quit';
@@ -506,6 +507,9 @@ import {
 } from './HostSegment';
 import { FIND_IN_CHAT, findFieldFocused } from './ChatFind';
 import { OfflineHosts } from './OfflineHosts';
+import { VoicePanel } from './VoicePanel';
+import { followReplies, shouldSpeak, stopSpeaking, type ReplyMemory } from './voiceSpeak';
+import { voiceStore } from './voiceState';
 import { RepoUrls } from './githubRepositories';
 import {
   defaultConfig,
@@ -1260,6 +1264,38 @@ export function App() {
     [snapshotStore, selected],
   );
   const thread = useSnapshot(snapshotStore, selectSelectedThread);
+  // Speaks each reply that finishes in the thread on screen, when the Voice
+  // settings ask for it: once per reply, never the thread's old history or the
+  // user's own messages (voiceSpeak.ts).
+  const spokenReplies = useRef<ReplyMemory | null>(null);
+  const followedThread = useRef<string | null>(null);
+  useEffect(() => {
+    // Leaving a thread silences the reply it was saying.
+    if (followedThread.current !== selected) {
+      if (followedThread.current !== null) stopSpeaking();
+      followedThread.current = selected;
+    }
+    return selected ? followReplies(selected, transcripts, spokenReplies) : undefined;
+  }, [selected, transcripts]);
+  // A message the user sends reaches the outbox (outbox.ts) before the host's
+  // transcript shows it: a new one silences the reply playing.
+  const outboxSends = useOutbox(selected ?? '');
+  const heardSends = useRef<{ thread: string; ids: Set<string> } | null>(null);
+  useEffect(() => {
+    const ids = new Set(outboxSends.map((message) => message.item.id));
+    const seen = heardSends.current;
+    heardSends.current = { thread: selected ?? '', ids };
+    if (!selected || !seen || seen.thread !== selected) return;
+    if ([...ids].some((id) => !seen.ids.has(id))) stopSpeaking();
+  }, [selected, outboxSends]);
+  // Muting the mic or turning autoSpeak off silences the reply playing.
+  useEffect(
+    () =>
+      voiceStore.subscribe(() => {
+        if (!shouldSpeak(voiceStore.get())) stopSpeaking();
+      }),
+    [],
+  );
   const hasThreads = useSnapshot(snapshotStore, selectHasThreads);
   const workspaceRequired =
     initialized && !thread && !config.defaultWorkspace && (!hasThreads || !welcome?.dismissed);
@@ -6417,6 +6453,7 @@ export function App() {
             foldIdle={foldIdle}
             draggedOut={draggedOut}
             pendingFlags={pendingFlags}
+            openSettings={menuOpenSettings}
             confirmingMoveId={confirmingMove?.thread.id}
             unconfirmed={unconfirmed}
             unanswered={unanswered}
@@ -8502,6 +8539,7 @@ const SidebarThreads = memo(function SidebarThreads({
   closeSheet,
   setRevealRequest,
   navigate,
+  openSettings,
   fail,
 }: {
   store: SnapshotStore;
@@ -8572,6 +8610,7 @@ const SidebarThreads = memo(function SidebarThreads({
   closeSheet(kind?: 'threads' | 'workspace'): void;
   setRevealRequest(update: (request: number) => number): void;
   navigate(location: Location, options?: NavigateOptions): void;
+  openSettings(target: SettingTarget): void;
   fail(error: unknown): void;
 }) {
   const state = useSidebarSnapshot(store, retired || searching);
@@ -9092,6 +9131,7 @@ const SidebarThreads = memo(function SidebarThreads({
             <SidebarTooltips>
               <OfflineHosts threads={activeThreads} />
               {list('active')}
+              <VoicePanel onOpenSettings={() => openSettings({ page: 'voice' })} />
               <button
                 className="section-toggle sidebar-section"
                 aria-expanded={backlog}

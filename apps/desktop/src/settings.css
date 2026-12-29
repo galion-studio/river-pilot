@@ -335,6 +335,49 @@
 .search-mode-option .muted {
   font-size: 12px;
 }
+/* Settings → Voice: its fields stack, and each field's choices read as tiles. */
+.voice-settings .voice-field {
+  display: grid;
+  gap: 6px;
+}
+.voice-field > .voice-field-label {
+  font-size: 13px;
+}
+.voice-options {
+  display: grid;
+  gap: 6px;
+}
+.modal .settings-body label.voice-option {
+  grid-template-columns: auto 1fr;
+  align-items: start;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.modal .settings-body label.voice-option[aria-checked='true'] {
+  border-color: var(--accent);
+  background: var(--selected);
+}
+.settings-body label.voice-option input {
+  width: auto;
+  margin: 2px 0 0;
+}
+.voice-option > span {
+  display: grid;
+  gap: 2px;
+}
+.voice-option strong {
+  font-weight: 600;
+}
+.voice-option .muted {
+  font-size: 12px;
+}
+.settings-body p.voice-url-error {
+  color: var(--error);
+  overflow-wrap: anywhere;
+}
 .editor-font-preview {
   margin: 0;
   padding: 8px 10px;

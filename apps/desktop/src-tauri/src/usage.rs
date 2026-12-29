@@ -117,6 +117,7 @@ words! {
         Phones => "phones",
         Sharing => "sharing",
         Privacy => "privacy",
+        Voice => "voice",
         Keys => "keys",
         About => "about",
     }

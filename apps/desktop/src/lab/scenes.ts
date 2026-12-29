@@ -892,6 +892,11 @@ export const scenes = {
     commands: { update_status: signedBuild(false) },
   }),
   'settings-keys': { ...opened, about: 'Keyboard shortcuts and bindings.', settingsPage: 'keys' },
+  'settings-voice': {
+    ...opened,
+    about: 'Voice: the loopback voice service, persona, mouth and mic.',
+    settingsPage: 'voice',
+  },
   'settings-about': {
     ...opened,
     about: 'About this build, updates and licenses.',

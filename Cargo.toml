@@ -11,6 +11,7 @@ members = [
     "crates/phone-client",
     "crates/process",
     "crates/relay-protocol",
+    "crates/river-pilot-voice",
     "crates/rustls-provider",
     "crates/sync",
     "crates/sync-bindgen",
@@ -26,6 +27,7 @@ default-members = [
     "crates/phone-client",
     "crates/process",
     "crates/relay-protocol",
+    "crates/river-pilot-voice",
     "crates/rustls-provider",
     "crates/sync",
 ]

@@ -6493,6 +6493,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "river-pilot-voice"
+version = "0.1.0"
+dependencies = [
+ "river-pilot-process",
+]
+
+[[package]]
 name = "rsqlite-vfs"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -260,3 +260,47 @@ path = "scripts/notices-upstream/wravery-webview2-rs-LICENSE"
 precedence = "override"
 SPDX-FileCopyrightText = "Copyright (c) 2021 Bill Avery"
 SPDX-License-Identifier = "MIT"
+
+# Voice for River Pilot (this fork's voice add-on): the crate, its docs and the
+# skill. New work by Galion Labs under Apache-2.0. The clause splitter and the
+# warm-Piper line protocol files are adapted from Galion's MIT-licensed
+# voice-stack/tts-piper-stream crate; those two keep MIT.
+[[annotations]]
+path = [
+    "crates/river-pilot-voice/**",
+    "skills/voice/**",
+    "docs/voice-for-river-pilot.md",
+    "docs/run-voice-locally.md",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 Galion Labs"
+SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = [
+    "crates/river-pilot-voice/src/clause.rs",
+    "crates/river-pilot-voice/src/piper.rs",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 Galion Labs"
+SPDX-License-Identifier = "MIT"
+
+# Voice for River Pilot (this fork's voice add-on): the desktop app's side of it.
+# The VOICE panel and its stylesheet, the device-local voice state, the client of
+# the loopback voice service, the persona list, and the personas doc. New work by
+# Galion Labs under Apache-2.0, like the crate. The panel and the settings page start
+# with a capital V, so `Voice*.tsx` names them: reuse matches paths case-sensitively and
+# does not treat `[Vv]` as a character class.
+[[annotations]]
+path = [
+    "apps/desktop/src/voice*.ts",
+    "apps/desktop/src/voice*.tsx",
+    "apps/desktop/src/Voice*.tsx",
+    "apps/desktop/src/voice*.css",
+    "apps/desktop/src/voiceSpeak.ts",
+    "apps/desktop/tests/voice-*.test.ts*",
+    "docs/voice-personas.md",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 Galion Labs"
+SPDX-License-Identifier = "Apache-2.0"

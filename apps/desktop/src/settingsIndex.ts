@@ -52,6 +52,12 @@ export const SETTINGS_INDEX = [
       'Delete',
     ],
   },
+  {
+    page: 'voice',
+    label: 'Voice',
+    groups: ['Voice'],
+    also: 'voice tts speech persona mouth mic mute',
+  },
   { page: 'keys', label: 'Keyboard', groups: [] },
   {
     page: 'about',

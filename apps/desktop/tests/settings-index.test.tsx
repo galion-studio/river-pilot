@@ -112,6 +112,7 @@ it('the index names every page and group Settings shows', async () => {
     'Phones',
     'Sharing',
     'Privacy',
+    'Voice',
     'Keyboard',
     'About',
   ]);

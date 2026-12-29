@@ -37,6 +37,7 @@ import './themes.css';
 import './share.css';
 import './sortie.css';
 import './userthemes.css';
+import './voice.css';
 
 export function mount() {
   keepEscapeInApp();
