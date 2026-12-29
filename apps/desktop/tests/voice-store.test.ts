@@ -59,6 +59,99 @@ describe('voicePersonas', () => {
     expect(VOICE_PERSONAS.every((persona) => !persona.internal)).toBe(true);
     expect(new Set(VOICE_PERSONAS.map((persona) => persona.id)).size).toBe(VOICE_PERSONAS.length);
   });
+
+  it('lists only the built-ins when nothing is imported', async () => {
+    const personas = await import('../src/voicePersonas');
+    expect(personas.allPersonas()).toEqual(personas.VOICE_PERSONAS);
+    expect(personas.allPersonas()[0]).toBe(personas.VOICE_PERSONAS[0]);
+  });
+
+  it('appends an imported persona after the built-ins and carries its internal flag', async () => {
+    const imports = await import('../src/voiceImports');
+    const personas = await import('../src/voicePersonas');
+    const added = imports.addImportedPersona({
+      id: 'imported-one',
+      name: 'Imported One',
+      tag: 'x',
+      description: 'd',
+      register: 'r',
+      internal: true,
+    });
+    expect(added.ok).toBe(true);
+
+    const all = personas.allPersonas();
+    expect(all.map((persona) => persona.id)).toEqual(['galion-one', 'imported-one']);
+    expect(all[0]).toBe(personas.VOICE_PERSONAS[0]);
+    expect(all[1]).toEqual({
+      id: 'imported-one',
+      name: 'Imported One',
+      tag: 'x',
+      description: 'd',
+      register: 'r',
+      internal: true,
+    });
+  });
+
+  it('resolves an imported persona by its id', async () => {
+    const imports = await import('../src/voiceImports');
+    const personas = await import('../src/voicePersonas');
+    expect(
+      imports.addImportedPersona({
+        id: 'imported-one',
+        name: 'Imported One',
+        tag: 'x',
+        description: 'd',
+        register: 'r',
+        internal: true,
+      }).ok,
+    ).toBe(true);
+
+    expect(personas.voicePersona('imported-one')).toEqual({
+      id: 'imported-one',
+      name: 'Imported One',
+      tag: 'x',
+      description: 'd',
+      register: 'r',
+      internal: true,
+    });
+  });
+
+  it('marks an imported persona without an internal flag as internal: false', async () => {
+    const imports = await import('../src/voiceImports');
+    const personas = await import('../src/voicePersonas');
+    expect(
+      imports.addImportedPersona({
+        id: 'imported-one',
+        name: 'Imported One',
+        tag: 'x',
+        description: 'd',
+        register: 'r',
+      }).ok,
+    ).toBe(true);
+
+    expect(personas.voicePersona('imported-one').internal).toBe(false);
+    expect(personas.allPersonas()[1].internal).toBe(false);
+  });
+
+  it('still falls back to galion-one for an unknown id when personas are imported', async () => {
+    const imports = await import('../src/voiceImports');
+    const personas = await import('../src/voicePersonas');
+    expect(
+      imports.addImportedPersona({
+        id: 'imported-one',
+        name: 'Imported One',
+        tag: 'x',
+        description: 'd',
+        register: 'r',
+        internal: true,
+      }).ok,
+    ).toBe(true);
+
+    const fallback = personas.voicePersona('not-a-persona');
+    expect(fallback.id).toBe('galion-one');
+    expect(fallback).toBe(personas.VOICE_PERSONAS[0]);
+    expect(fallback.internal).toBe(false);
+  });
 });
 
 describe('isLoopbackUrl', () => {

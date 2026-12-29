@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { voiceHealth, voiceSetMic, type VoiceHealth } from './voiceApi';
+import { importedPersonas, subscribeImports } from './voiceImports';
 import { voicePersona } from './voicePersonas';
 import { voiceStore, voiceUrl } from './voiceState';
 
@@ -14,6 +15,11 @@ const HEALTH_POLL_MS = 3000;
  */
 export function VoicePanel({ onOpenSettings }: { onOpenSettings: () => void }) {
   const settings = voiceStore.use();
+  // Imported personas live on this device and an import can be added or
+  // removed while the panel is open (Settings → Voice): the imported list is a
+  // stable snapshot, replaced on every change, so subscribing to it re-renders
+  // the panel and the persona below resolves against the current imports.
+  useSyncExternalStore(subscribeImports, importedPersonas, importedPersonas);
   // undefined: not polled yet; null: service unreachable; object: its /health.
   const [health, setHealth] = useState<VoiceHealth | null | undefined>(undefined);
   const ready = health != null;

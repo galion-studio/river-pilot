@@ -20,6 +20,7 @@ vi.mock('../src/voiceApi', () => ({
 
 let VoicePanel: (typeof import('../src/VoicePanel'))['VoicePanel'];
 let state: typeof import('../src/voiceState');
+let imports: typeof import('../src/voiceImports');
 let container: HTMLDivElement | null = null;
 let root: Root | null = null;
 
@@ -63,6 +64,7 @@ beforeEach(async () => {
   api.voiceHealth.mockResolvedValue(null);
   api.voiceSetMic.mockResolvedValue(true);
   state = await import('../src/voiceState');
+  imports = await import('../src/voiceImports');
   ({ VoicePanel } = await import('../src/VoicePanel'));
 });
 
@@ -110,6 +112,35 @@ describe('VoicePanel', () => {
 
     // An unknown id falls back to the product voice.
     await act(async () => state.voiceStore.set({ persona: 'not-a-persona' }));
+    expect(el.querySelector('.voice-persona-name')?.textContent).toBe('Galion One');
+    expect(el.querySelector('.voice-internal')).toBeNull();
+  });
+
+  it('shows an imported persona with its internal badge and falls back once it is removed', async () => {
+    api.voiceHealth.mockResolvedValue(null);
+    const { el } = await renderPanel();
+    expect(el.querySelector('.voice-persona-name')?.textContent).toBe('Galion One');
+
+    let added: { ok: boolean; error?: string } | undefined;
+    await act(async () => {
+      added = imports.addImportedPersona({
+        id: 'imported-one',
+        name: 'Imported One',
+        tag: 't',
+        description: 'd',
+        register: 'r',
+        internal: true,
+      });
+      state.voiceStore.set({ persona: 'imported-one' });
+    });
+    expect(added).toEqual({ ok: true });
+    expect(el.querySelector('.voice-persona-name')?.textContent).toBe('Imported One');
+    expect(el.querySelector('.voice-internal')?.textContent).toBe('internal');
+
+    // The stored persona id still names the import; removing the import makes
+    // voicePersona fall back to the product voice, and the panel follows.
+    await act(async () => imports.removeImportedPersona('imported-one'));
+    expect(state.voiceStore.get().persona).toBe('imported-one');
     expect(el.querySelector('.voice-persona-name')?.textContent).toBe('Galion One');
     expect(el.querySelector('.voice-internal')).toBeNull();
   });

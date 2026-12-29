@@ -73,6 +73,7 @@ function deferred<T>() {
 let container: HTMLDivElement;
 let root: Root;
 let state: typeof import('../src/voiceState');
+let imports: typeof import('../src/voiceImports');
 let VoiceSettings: typeof import('../src/VoiceSettings').VoiceSettings;
 let fetchCalls: { url: string; init?: RequestInit }[];
 let onHealth: () => Promise<Response>;
@@ -96,6 +97,7 @@ beforeEach(async () => {
   vi.stubGlobal('fetch', fetchStub);
   vi.resetModules();
   state = await import('../src/voiceState');
+  imports = await import('../src/voiceImports');
   ({ VoiceSettings } = await import('../src/VoiceSettings'));
   container = document.createElement('div');
   document.body.append(container);
@@ -370,6 +372,95 @@ describe('VoiceSettings', () => {
     await settle();
     expect(hearApi.hearHealth).toHaveBeenCalledTimes(2);
     expect(hearApi.hearHealth).toHaveBeenLastCalledWith('http://127.0.0.1:7895');
+  });
+
+  it('shows an imported persona as a radio option and selects it', async () => {
+    expect(
+      imports.addImportedPersona({
+        id: 'imported-one',
+        name: 'Imported One',
+        tag: 'Imported register',
+        description: 'A persona imported on this device.',
+        register: 'Speak briefly.',
+        internal: true,
+      }),
+    ).toEqual({ ok: true });
+    await mount();
+    await settle();
+
+    expect(container.querySelectorAll('input[name="voice-persona"]')).toHaveLength(2);
+    const imported = radio('voice-persona', 'Imported One');
+    expect(imported.value).toBe('imported-one');
+    expect(imported.checked).toBe(false);
+    const label = imported.closest('label')!;
+    expect(label.textContent).toContain('Imported register');
+    expect(label.textContent).toContain('A persona imported on this device.');
+    expect(label.textContent).toContain('Internal — admin testing only');
+    expect(radio('voice-persona', 'Galion One').closest('label')?.textContent).not.toContain(
+      'Internal — admin testing only',
+    );
+
+    await act(async () => radio('voice-persona', 'Imported One').click());
+    expect(state.voiceStore.get().persona).toBe('imported-one');
+    expect(radio('voice-persona', 'Imported One').checked).toBe(true);
+    expect(radio('voice-persona', 'Galion One').checked).toBe(false);
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null')).toMatchObject({
+      persona: 'imported-one',
+    });
+  });
+
+  it('adds and removes persona radios as imports change while the page shows', async () => {
+    await mount();
+    await settle();
+    expect(container.querySelectorAll('input[name="voice-persona"]')).toHaveLength(1);
+
+    await act(async () => {
+      imports.addImportedPersona({
+        id: 'imported-two',
+        name: 'Imported Two',
+        tag: 'Second register',
+        description: 'Added while the page shows.',
+        register: 'Speak warmly.',
+      });
+    });
+    expect(container.querySelectorAll('input[name="voice-persona"]')).toHaveLength(2);
+    const added = radio('voice-persona', 'Imported Two');
+    expect(added.closest('label')?.textContent).not.toContain('Internal — admin testing only');
+
+    await act(async () => {
+      imports.removeImportedPersona('imported-two');
+    });
+    expect(container.querySelectorAll('input[name="voice-persona"]')).toHaveLength(1);
+    expect(radio('voice-persona', 'Galion One').checked).toBe(true);
+  });
+
+  it('mounts Import persona under the persona radios and Import voice under the mouth radios', async () => {
+    await mount();
+    await settle();
+    const personaButton = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Import persona…"]',
+    );
+    const voiceButton = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Import voice…"]',
+    );
+    expect(personaButton?.textContent).toBe('Import persona…');
+    expect(voiceButton?.textContent).toBe('Import voice…');
+    expect(container.querySelector('.voice-persona-import')).not.toBeNull();
+    expect(container.querySelector('.voice-import-card')).not.toBeNull();
+
+    const personaGroup = container.querySelector('[role="radiogroup"][aria-label="Persona"]')!;
+    const mouthGroup = container.querySelector('[role="radiogroup"][aria-label="Mouth"]')!;
+    expect(personaGroup.closest('.voice-field')?.contains(personaButton!)).toBe(true);
+    expect(mouthGroup.closest('.voice-field')?.contains(voiceButton!)).toBe(true);
+    expect(
+      personaGroup.compareDocumentPosition(personaButton!) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      mouthGroup.compareDocumentPosition(voiceButton!) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      personaButton!.compareDocumentPosition(mouthGroup) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   it('keeps the "What is spoken" explainer closed until its summary is clicked', async () => {

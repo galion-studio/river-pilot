@@ -1,9 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useReducer, useState } from 'react';
 import { hearHealth, type HearHealth } from './hearClient';
 import { SettingsGroup, SettingsMore } from './settingsSearch';
 import { voiceHealth, voiceSetMic, type VoiceHealth } from './voiceApi';
 import { VoiceFlowDiagram } from './VoiceFlowDiagram';
-import { VOICE_PERSONAS } from './voicePersonas';
+import { VoiceImportCard } from './VoiceImportCard';
+import { subscribeImports } from './voiceImports';
+import { VoicePersonaImport } from './VoicePersonaImport';
+import { allPersonas } from './voicePersonas';
 import { isLoopbackUrl, voiceHearUrl, voiceStore, voiceUrl } from './voiceState';
 import { VoiceTestMic } from './VoiceTestMic';
 import { VoiceTestSay } from './VoiceTestSay';
@@ -56,6 +59,11 @@ export function VoiceSettings() {
   const [draft, setDraft] = useState<{ base: string; value: string } | null>(null);
   const urlDraft = draft !== null && draft.base === url ? draft.value : url;
   const hearUrl = voiceHearUrl(settings.hearUrl);
+  // Imported personas and voices can change while the page shows (import,
+  // remove): re-render when the imports store changes so the persona radios
+  // read `allPersonas()` afresh.
+  const [, bumpImports] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => subscribeImports(bumpImports), []);
 
   // Readiness is the service's `/health`, polled while the page shows.
   useEffect(() => {
@@ -172,7 +180,7 @@ export function VoiceSettings() {
       <div className="voice-field" data-search="voice.persona persona speech register">
         <span className="voice-field-label">Persona</span>
         <div role="radiogroup" aria-label="Persona" className="voice-options">
-          {VOICE_PERSONAS.map((persona) => {
+          {allPersonas().map((persona) => {
             const checked = settings.persona === persona.id;
             return (
               <label key={persona.id} className="voice-option">
@@ -197,6 +205,7 @@ export function VoiceSettings() {
             );
           })}
         </div>
+        <VoicePersonaImport />
       </div>
       <div
         className="voice-field"
@@ -233,6 +242,7 @@ export function VoiceSettings() {
             onChange={(event) => voiceStore.set({ voice: event.target.value })}
           />
         </label>
+        <VoiceImportCard />
       </div>
       <div className="settings-row voice-mic" data-search="voice.muted mic microphone mute">
         <span>Microphone</span>

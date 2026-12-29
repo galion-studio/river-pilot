@@ -2,8 +2,11 @@
  * Voice for River Pilot: the voice personas a thread may speak in. A persona
  * is a register, not a different mouth: the mouth stays Piper on the CPU by
  * default, with Chatterbox opt-in. `internal: true` marks an entry that is
- * not for release; the list shipped here carries `galion-one` only.
+ * not for release; the list shipped here carries `galion-one` only, and the
+ * personas imported on this device are appended after it.
  */
+import { importedPersonas, type ImportedPersona } from './voiceImports';
+
 export interface VoicePersona {
   id: string;
   /** Shown in the sidebar VOICE panel and Settings → Voice. */
@@ -33,7 +36,30 @@ export const VOICE_PERSONAS: VoicePersona[] = [
   },
 ];
 
-/** The persona for `id`, falling back to the product voice. */
+/** A persona imported on this device, shaped like the built-ins. */
+function fromImported(persona: ImportedPersona): VoicePersona {
+  return {
+    id: persona.id,
+    name: persona.name,
+    tag: persona.tag,
+    description: persona.description,
+    register: persona.register,
+    internal: !!persona.internal,
+  };
+}
+
+/** The built-in personas followed by the personas imported on this device. */
+export function allPersonas(): VoicePersona[] {
+  return [...VOICE_PERSONAS, ...importedPersonas().map(fromImported)];
+}
+
+/**
+ * The persona for `id`: built-ins first, then imported personas, falling back
+ * to the product voice.
+ */
 export function voicePersona(id: string): VoicePersona {
-  return VOICE_PERSONAS.find((p) => p.id === id) ?? VOICE_PERSONAS[0];
+  const builtIn = VOICE_PERSONAS.find((p) => p.id === id);
+  if (builtIn) return builtIn;
+  const imported = importedPersonas().find((p) => p.id === id);
+  return imported ? fromImported(imported) : VOICE_PERSONAS[0];
 }

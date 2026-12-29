@@ -36,6 +36,7 @@ The work lives on the **`voice`** branch of this fork.
 
 - [Voice for River Pilot](docs/voice-for-river-pilot.md) — what the voice is and how it works
 - [Testing the voice](docs/voice-testing.md) — the speaker test, the microphone test, the session
+- [Importing a persona or a voice](docs/voice-import.md) — bringing your own persona or voice card into Settings → Voice, kept on your machine
 - [The release build](docs/voice-release.md) — the Windows build with the voice inside
 - [All docs](docs/README.md) — every guide in the tree
 

@@ -13,6 +13,8 @@ Everything the bench uses listens on `127.0.0.1` only: the voice service on
 `http://127.0.0.1:7895`. A microphone clip goes only to the local ear over
 loopback and is kept nowhere.
 
+See [Importing a persona or a voice](voice-import.md).
+
 ## Speaker test (Settings → Voice → Test the voice → Speaker test)
 
 The **Speaker test** card has a **Test phrase** text field, three preset
