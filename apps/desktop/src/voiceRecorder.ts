@@ -28,8 +28,16 @@ const LEVEL_MS = 100;
 const WAV_HEADER = 44;
 
 /** A running recording: `stop` builds the clip, `cancel` lets the microphone go without one. */
-interface Recording {
+export interface Recording {
   stop(): Promise<Clip | null>;
+  cancel(): void;
+}
+
+/**
+ * A recording still opening: awaiting it yields the handle, and `cancel` stops
+ * it even while the microphone request is still pending.
+ */
+export interface PendingRecording extends Promise<Recording> {
   cancel(): void;
 }
 
@@ -53,10 +61,15 @@ export function canRecord(): boolean {
 
 /**
  * Opens the microphone and starts collecting mono frames. Resolves to null when
- * the microphone is unavailable, permission is refused, or the audio graph
- * cannot be built; the microphone is let go in every one of those cases.
+ * the microphone is unavailable, permission is refused, the audio graph cannot
+ * be built, or `isCancelled` says the caller gave up while the request was in
+ * flight; the microphone is let go in every one of those cases, and a cancelled
+ * stream never reaches the audio graph.
  */
-async function open(onLevel?: (level: number) => void): Promise<Recording | null> {
+async function open(
+  onLevel?: (level: number) => void,
+  isCancelled?: () => boolean,
+): Promise<Recording | null> {
   if (typeof AudioContext === 'undefined') return null;
   if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) return null;
 
@@ -64,6 +77,12 @@ async function open(onLevel?: (level: number) => void): Promise<Recording | null
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: true });
   } catch {
+    return null;
+  }
+  if (isCancelled?.()) {
+    attempt(() => {
+      for (const track of stream.getTracks()) track.stop();
+    });
     return null;
   }
 
@@ -81,6 +100,10 @@ async function open(onLevel?: (level: number) => void): Promise<Recording | null
     const closingContext = context;
     const endingSource = source;
     const endingProcessor = processor;
+    // Drop the handler first: no queued frame reaches the closure, and its frames can be collected.
+    attempt(() => {
+      if (endingProcessor) endingProcessor.onaudioprocess = null;
+    });
     attempt(() => endingProcessor?.disconnect());
     attempt(() => endingSource?.disconnect());
     attempt(() => {
@@ -153,14 +176,26 @@ async function open(onLevel?: (level: number) => void): Promise<Recording | null
  * Starts recording until `stop` is called. `onLevel`, when given, hears the
  * clipped RMS level of the microphone about every 100 ms. When the microphone
  * cannot be opened the handle is still safe: `stop` resolves to null and
- * `cancel` does nothing.
+ * `cancel` does nothing. `cancel` on the pending recording also works while
+ * the microphone request is still in flight: the stream is let go the moment
+ * it arrives, the audio graph is never built, and the handle `stop` resolves to
+ * null.
  */
-export async function recordUntilStopped(
-  onLevel?: (level: number) => void,
-): Promise<{ stop(): Promise<Clip | null>; cancel(): void }> {
-  const recording = await open(onLevel);
-  if (recording) return recording;
-  return { stop: () => Promise.resolve(null), cancel: () => undefined };
+export function recordUntilStopped(onLevel?: (level: number) => void): PendingRecording {
+  let cancelled = false;
+  let started: Recording | null = null;
+  const opened = open(onLevel, () => cancelled).then((recording) => {
+    const handle = recording ?? { stop: () => Promise.resolve(null), cancel: () => undefined };
+    started = handle;
+    // A cancel that landed between the stream arriving and this continuation still wins.
+    if (cancelled) handle.cancel();
+    return handle;
+  });
+  const cancel = (): void => {
+    cancelled = true;
+    started?.cancel();
+  };
+  return Object.assign(opened, { cancel });
 }
 
 /**

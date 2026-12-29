@@ -35,7 +35,12 @@ import {
   type SessionStore,
   type SessionTranscripts,
 } from '../src/voiceSession';
+import * as voiceSpeak from '../src/voiceSpeak';
 import { VOICE_DEFAULTS, type VoiceSettings } from '../src/voiceState';
+
+// voiceSpeak keeps its own module state (the suppression flag, the one player);
+// autospy keeps the real implementations while letting a test see the calls.
+vi.mock('../src/voiceSpeak', { spy: true });
 
 const THREAD = 'thread-1';
 const HEAR_URL = 'http://127.0.0.1:7895';
@@ -65,6 +70,8 @@ interface FakeTranscripts {
   cache: SessionTranscripts;
   /** Adds or replaces an item by id and notifies the cache's subscribers. */
   emit(item: Item): void;
+  /** Marks the thread's first page as landed (or not) and notifies, as the cache does. */
+  setLoaded(loaded: boolean): void;
   /** Subscribers listening to the session's thread right now. */
   count(): number;
 }
@@ -72,12 +79,13 @@ interface FakeTranscripts {
 /** The app's transcript cache, as the session sees it: `get` and `subscribe`. */
 function fakeTranscripts(threadId: string = THREAD): FakeTranscripts {
   let items: Item[] = [];
+  let loaded = true;
   const listeners = new Map<string, Set<() => void>>();
 
   const cache: SessionTranscripts = {
     get(id: string): TranscriptState {
       if (id !== threadId) return { items: [], loaded: false, loading: false, before: null };
-      return { items, loaded: true, loading: false, before: null };
+      return { items, loaded, loading: false, before: null };
     },
     subscribe(id: string, listener: () => void): () => void {
       if (id !== threadId) return () => undefined;
@@ -94,12 +102,20 @@ function fakeTranscripts(threadId: string = THREAD): FakeTranscripts {
     },
   };
 
+  const notify = () => {
+    for (const listener of [...(listeners.get(threadId) ?? [])]) listener();
+  };
+
   return {
     cache,
     emit(next: Item) {
       const at = items.findIndex((existing) => existing.id === next.id);
       items = at === -1 ? [...items, next] : items.map((old, i) => (i === at ? next : old));
-      for (const listener of [...(listeners.get(threadId) ?? [])]) listener();
+      notify();
+    },
+    setLoaded(value: boolean) {
+      loaded = value;
+      notify();
     },
     count: () => listeners.get(threadId)?.size ?? 0,
   };
@@ -377,6 +393,45 @@ describe('the happy loop: listen, hear, send, speak, listen again', () => {
     expect(h.settings().autoSpeak).toBe(true);
   });
 
+  it('restores the persisted muted setting when the session stops', async () => {
+    vi.useFakeTimers();
+    const h = setup({ muted: true });
+    await startListening();
+    expect(h.settings().muted).toBe(false);
+    stopSession();
+    expect(h.settings().muted).toBe(true);
+    expect(h.storeSet).toHaveBeenLastCalledWith({ muted: true });
+    // A second stop does not write the setting again.
+    const writes = h.storeSet.mock.calls.length;
+    stopSession();
+    expect(h.storeSet.mock.calls.length).toBe(writes);
+  });
+
+  it('restores the persisted muted setting when the session ends on its own', async () => {
+    vi.useFakeTimers();
+    for (const fail of ['ear-health', 'mic', 'hear'] as const) {
+      const h = setup({ muted: true });
+      if (fail === 'ear-health') h.deps.hearHealth.mockResolvedValueOnce(null);
+      if (fail === 'mic') h.deps.canRecord.mockReturnValue(false);
+      if (fail === 'hear') h.deps.hear.mockResolvedValueOnce(null);
+      if (fail === 'hear') await turnToThinking(h);
+      else await startListening();
+      expect(sessionState()).toBe('off');
+      expect(h.settings().muted).toBe(true);
+      expect(h.storeSet).toHaveBeenLastCalledWith({ muted: true });
+      vi.clearAllTimers();
+    }
+  });
+
+  it('leaves an unmuted setting alone: no store write at start or stop', async () => {
+    vi.useFakeTimers();
+    const h = setup({ muted: false });
+    await startListening();
+    stopSession();
+    expect(h.storeSet).not.toHaveBeenCalled();
+    expect(h.settings().muted).toBe(false);
+  });
+
   it('uses the hear URL from the store and falls back to the default for a non-loopback one', async () => {
     vi.useFakeTimers();
     const custom = setup({ hearUrl: 'http://127.0.0.1:9999' });
@@ -499,6 +554,64 @@ describe('what the ear and the sender answer', () => {
     expect(h.deps.speakNow).not.toHaveBeenCalled();
   });
 
+  it('waits for an async sendPrompt to accept the prompt before awaiting the reply', async () => {
+    vi.useFakeTimers();
+    const h = setup();
+    const accepted = deferred<boolean>();
+    h.deps.sendPrompt.mockReturnValueOnce(accepted.promise);
+    await turnToThinking(h);
+    expect(h.deps.sendPrompt).toHaveBeenCalledWith('Hello there.');
+    expect(sessionState()).toBe('thinking');
+    // Nothing is subscribed for the reply until the outbox has the prompt.
+    expect(h.transcripts.count()).toBe(0);
+
+    accepted.resolve(true);
+    await flush();
+    expect(h.transcripts.count()).toBe(1);
+    await reply(h, 'Hi yourself.');
+    expect(h.deps.speakNow).toHaveBeenCalledWith('Hi yourself.');
+  });
+
+  it('an async sendPrompt that resolves false ends the session with error send', async () => {
+    vi.useFakeTimers();
+    const h = setup();
+    h.deps.sendPrompt.mockResolvedValueOnce(false);
+    await turnToThinking(h);
+    expect(sessionState()).toBe('off');
+    expect(sessionError()).toBe('send');
+    expect(h.transcripts.count()).toBe(0);
+    expect(h.deps.speakNow).not.toHaveBeenCalled();
+  });
+
+  it('a rejected sendPrompt is a send error', async () => {
+    vi.useFakeTimers();
+    const h = setup();
+    h.deps.sendPrompt.mockRejectedValueOnce(new Error('compose_send failed'));
+    await turnToThinking(h);
+    expect(sessionState()).toBe('off');
+    expect(sessionError()).toBe('send');
+    expect(h.transcripts.count()).toBe(0);
+    expect(h.deps.speakNow).not.toHaveBeenCalled();
+  });
+
+  it('a stop while the send is pending never waits for a reply or speaks', async () => {
+    vi.useFakeTimers();
+    const h = setup();
+    const accepted = deferred<boolean>();
+    h.deps.sendPrompt.mockReturnValueOnce(accepted.promise);
+    await turnToThinking(h);
+    expect(sessionState()).toBe('thinking');
+
+    stopSession();
+    expect(sessionState()).toBe('off');
+    accepted.resolve(true);
+    await flush();
+    expect(h.transcripts.count()).toBe(0);
+    await reply(h, 'Hi yourself.');
+    expect(h.deps.speakNow).not.toHaveBeenCalled();
+    expect(sessionState()).toBe('off');
+  });
+
   it('startSession clears the previous error', async () => {
     vi.useFakeTimers();
     const h = setup();
@@ -582,6 +695,28 @@ describe('waiting for the reply', () => {
     expect(sessionState()).toBe('thinking');
     expect(h.deps.speakNow).not.toHaveBeenCalled();
 
+    await reply(h, 'Hi yourself.', 'reply-2');
+    expect(h.deps.speakNow).toHaveBeenCalledTimes(1);
+    expect(h.deps.speakNow).toHaveBeenCalledWith('Hi yourself.');
+  });
+
+  it('takes its baseline from the first loaded snapshot: an old reply under an unloaded cache is not spoken', async () => {
+    vi.useFakeTimers();
+    const transcripts = fakeTranscripts();
+    transcripts.setLoaded(false);
+    const h = setup({ transcripts });
+    await turnToThinking(h);
+    expect(sessionState()).toBe('thinking');
+    expect(h.transcripts.count()).toBe(1);
+
+    // The thread's first page lands, holding a reply from before the session.
+    transcripts.emit(item({ id: 'reply-1', text: 'An older reply.' }));
+    transcripts.setLoaded(true);
+    await flush();
+    expect(sessionState()).toBe('thinking');
+    expect(h.deps.speakNow).not.toHaveBeenCalled();
+
+    // Only a reply finishing after that is the answer.
     await reply(h, 'Hi yourself.', 'reply-2');
     expect(h.deps.speakNow).toHaveBeenCalledTimes(1);
     expect(h.deps.speakNow).toHaveBeenCalledWith('Hi yourself.');
@@ -878,6 +1013,33 @@ describe('startSession guards', () => {
     await flush();
     expect(sessionState()).toBe('off');
     expect(sessionError()).toBe('mic');
+  });
+});
+
+describe('the auto-speak suppression', () => {
+  it('holds auto-speak off while the session runs and lifts it when the session stops', async () => {
+    vi.useFakeTimers();
+    setup();
+    const suppress = vi.mocked(voiceSpeak.suppressAutoSpeak);
+    suppress.mockClear();
+    await startListening();
+    expect(suppress.mock.calls).toEqual([[true]]);
+
+    suppress.mockClear();
+    stopSession();
+    expect(suppress.mock.calls).toEqual([[false]]);
+  });
+
+  it('lifts the suppression when the session ends on its own', async () => {
+    vi.useFakeTimers();
+    const h = setup();
+    h.deps.hearHealth.mockResolvedValueOnce(null);
+    const suppress = vi.mocked(voiceSpeak.suppressAutoSpeak);
+    suppress.mockClear();
+    await startListening();
+    expect(sessionState()).toBe('off');
+    expect(sessionError()).toBe('ear');
+    expect(suppress.mock.calls).toEqual([[true], [false]]);
   });
 });
 

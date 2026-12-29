@@ -21,19 +21,25 @@
  *   the ear is not running and ends the session with error `'ear'`. An empty
  *   (or whitespace) transcript, a missing clip or one over 30 s returns to
  *   listening without sending anything.
- * - thinking: the transcript is sent as a prompt (`sendPrompt`); false ends the
+ * - thinking: the transcript is sent as a prompt (`sendPrompt`, which answers
+ *   at once or with a promise); false, or a promise that rejects, ends the
  *   session with error `'send'`. The session then waits (up to 180 s) for the
  *   next finished assistant reply in the active thread, through the app's
- *   transcript cache.
+ *   transcript cache. The thread's history is whatever its first loaded
+ *   snapshot holds, so an unloaded cache never lets an old reply pass for the
+ *   answer.
  * - speaking: the reply is read aloud by `speakNow` (the session speaks it
- *   itself; `autoSpeak` is left exactly as the user set it, so the app's
- *   `followReplies` is not told to read the same reply a second time). The
- *   session polls `isSpeaking` every 300 ms until the reply is done (or 600 s
- *   have passed), and a level above `BARGE_LEVEL` from a microphone kept open
- *   while speaking stops the reply at once (barge-in), returning to listening.
+ *   itself; `suppressAutoSpeak` keeps the app's `followReplies` quiet while the
+ *   session runs, so the same reply is not requested from /say a second time).
+ *   The session polls `isSpeaking` every 300 ms until the reply is done (or
+ *   600 s have passed), and a level above `BARGE_LEVEL` from a microphone kept
+ *   open while speaking stops the reply at once (barge-in), returning to
+ *   listening.
  * - stopSession (or any error) cancels the recording, clears every timer,
- *   unsubscribes from the transcript, silences the voice and lands on `off`.
- *   Nothing throws out of startSession or stopSession.
+ *   unsubscribes from the transcript, silences the voice, lifts the auto-speak
+ *   suppression, puts the persisted `muted` setting back if the session had
+ *   unmuted it, and lands on `off`. Nothing throws out of startSession or
+ *   stopSession.
  *
  * The active thread and its transcript cache live inside the app (App.tsx
  * keeps the cache in component state), so the wiring hands them over with
@@ -48,7 +54,7 @@ import type { Item } from './types';
 import type { Clip } from './voiceRecorder';
 import { canRecord, recordUntilStopped } from './voiceRecorder';
 import { sendPrompt } from './voiceSend';
-import { isSpeaking, speakNow, stopSpeaking } from './voiceSpeak';
+import { isSpeaking, speakNow, stopSpeaking, suppressAutoSpeak } from './voiceSpeak';
 import type { VoiceSettings } from './voiceState';
 import { voiceHearUrl, voiceStore } from './voiceState';
 
@@ -88,15 +94,19 @@ export interface SessionDeps {
   hearHealth: (url: string) => Promise<HearHealth | null>;
   /** `POST /hear`; the transcript, or null on any failure. */
   hear: (url: string, wav: ArrayBuffer) => Promise<string | null>;
-  /** Submits the text as a user message into the active thread; false when it could not. */
-  sendPrompt: (text: string) => boolean;
+  /**
+   * Submits the text as a user message into the active thread; false when it
+   * could not. May answer at once or with a promise that settles once the
+   * outbox has taken the message (or refused it).
+   */
+  sendPrompt: (text: string) => boolean | Promise<boolean>;
   /** Speaks the reply aloud at once (ignores autoSpeak/muted). */
   speakNow: (text: string) => Promise<void>;
   /** Stops the reply playing, if any. */
   stopSpeaking: () => void;
   /** Whether a reply is being spoken (playing or still being fetched). */
   isSpeaking: () => boolean;
-  /** The Voice settings store, for `hearUrl` and the mic's `muted` flag. */
+  /** The Voice settings store, for `hearUrl` and the mic's `muted` flag (unmuted while a session runs, restored when it ends). */
   store: SessionStore;
   /** The app's transcript cache, or null when no thread source is wired. */
   transcripts: SessionTranscripts | null;
@@ -150,6 +160,8 @@ let deps: SessionDeps = defaults();
 
 let state: SessionState = 'off';
 let lastError: SessionError | null = null;
+/** True when startSession unmuted the persisted setting, so halt must put `muted: true` back. */
+let leasedUnmute = false;
 /** Bumped by every start and every halt; continuations of an older session see it and stop. */
 let generation = 0;
 /** Resolves the phase the run is awaiting right now, so a stop does not leave it hanging. */
@@ -238,6 +250,17 @@ function halt(error: SessionError | null): void {
   if (rec) safely(() => rec.cancel());
   if (barge) safely(() => barge.cancel());
   safely(() => deps.stopSpeaking());
+  // Give the user's persisted mic setting back if this session unmuted it, and
+  // let auto-speak follow replies again now that speakNow is no longer in charge.
+  if (leasedUnmute) {
+    try {
+      deps.store.set({ muted: true });
+    } catch (error) {
+      console.debug('Voice session: could not restore the muted setting', error);
+    }
+    leasedUnmute = false;
+  }
+  suppressAutoSpeak(false);
   const changed = state !== 'off' || lastError !== error;
   state = 'off';
   lastError = error;
@@ -272,20 +295,6 @@ function activeThreadNow(): string | undefined {
     console.debug('Voice session: the active thread source failed', error);
     return undefined;
   }
-}
-
-/** The ids of the finished replies the active thread already holds, before a prompt is sent. */
-function snapshotSeen(threadId: string | undefined): Set<string> {
-  const seen = new Set<string>();
-  if (!threadId || !deps.transcripts) return seen;
-  try {
-    for (const item of deps.transcripts.get(threadId).items) {
-      if (isSpokenReply(item)) seen.add(item.id);
-    }
-  } catch (error) {
-    console.debug('Voice session: could not read the thread transcript', error);
-  }
-  return seen;
 }
 
 /**
@@ -467,15 +476,18 @@ function listenForClip(gen: number): Promise<ListenResult> {
 }
 
 /**
- * Waits for the next finished assistant reply in `threadId` whose id is not in
- * `seen`: resolves with its text, or null on the 180 s timeout, a halt, or a
- * cache that cannot be read. The subscription is let go in every case.
+ * Waits for the next finished assistant reply in `threadId` that is not part
+ * of the thread's history: resolves with its text, or null on the 180 s
+ * timeout, a halt, or a cache that cannot be read. The subscription is let go
+ * in every case.
+ *
+ * The baseline is taken from the first snapshot whose `loaded` is true, never
+ * from an unloaded one: a cache still waiting for its first page reports no
+ * items, and an empty baseline would let the thread's earliest old reply pass
+ * for the answer. Every id in that first loaded snapshot is history, and only
+ * a reply with an id not in it — one that finishes after that — is spoken.
  */
-function waitForReply(
-  gen: number,
-  threadId: string,
-  seen: ReadonlySet<string>,
-): Promise<string | null> {
+function waitForReply(gen: number, threadId: string): Promise<string | null> {
   return new Promise<string | null>((resolve) => {
     const cache = deps.transcripts;
     if (!cache) {
@@ -483,6 +495,7 @@ function waitForReply(
       return;
     }
     let settled = false;
+    let baseline: Set<string> | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let unsubscribe: (() => void) | undefined;
 
@@ -516,7 +529,13 @@ function waitForReply(
         return;
       }
       if (!snapshot.loaded) return;
-      const fresh = snapshot.items.find((item) => isSpokenReply(item) && !seen.has(item.id));
+      const known = baseline;
+      if (!known) {
+        // The first loaded view of the thread: everything it holds is history.
+        baseline = new Set(snapshot.items.map((item) => item.id));
+        return;
+      }
+      const fresh = snapshot.items.find((item) => isSpokenReply(item) && !known.has(item.id));
       if (fresh) finish(fresh.text);
     };
 
@@ -657,13 +676,13 @@ async function oneTurn(gen: number): Promise<void> {
   }
 
   setState('thinking');
-  // Read the thread and the replies it already holds before sending, so the
-  // reply to this prompt is the next one that finishes, not the thread's past.
+  // The thread on screen now is where the prompt goes; waitForReply takes its
+  // history from the thread's first loaded snapshot, after the prompt is in.
   const threadId = activeThreadNow();
-  const seen = snapshotSeen(threadId);
   let sent = false;
   try {
-    sent = deps.sendPrompt(prompt) === true;
+    // The sender may answer at once or once the outbox has taken the prompt.
+    sent = (await Promise.resolve(deps.sendPrompt(prompt))) === true;
   } catch (error) {
     console.debug('Voice session: sending the prompt failed', error);
   }
@@ -678,7 +697,7 @@ async function oneTurn(gen: number): Promise<void> {
     return;
   }
 
-  const reply = await waitForReply(gen, threadId, seen);
+  const reply = await waitForReply(gen, threadId);
   if (!live(gen)) return;
   if (reply === null) {
     setState('listening');
@@ -793,13 +812,18 @@ export function startSession(): void {
     generation = mine;
     lastError = null;
     state = 'listening';
-    // A session listens, so the mic is not muted while it runs. The reply is
-    // spoken here with speakNow, so autoSpeak stays exactly as the user set it.
+    // A session listens, so the mic is not muted while it runs; halt() puts
+    // the user's setting back. The session speaks its replies itself with
+    // speakNow, so auto-speak is held off while it runs.
     try {
-      if (deps.store.get().muted) deps.store.set({ muted: false });
+      if (deps.store.get().muted) {
+        deps.store.set({ muted: false });
+        leasedUnmute = true;
+      }
     } catch (error) {
       console.debug('Voice session: could not unmute the voice settings', error);
     }
+    suppressAutoSpeak(true);
     emit();
     void run(mine);
   } catch (error) {

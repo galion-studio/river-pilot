@@ -1,9 +1,11 @@
 import { useSyncExternalStore, type CSSProperties, type JSX } from 'react';
 import {
+  sessionError,
   sessionState,
   startSession,
   stopSession,
   subscribeSession,
+  type SessionError,
   type SessionState,
 } from './voiceSession';
 
@@ -22,6 +24,14 @@ const LABELS: Record<SessionState, string> = {
 /** The button's accessible name: off offers to start, any live state offers to stop. */
 const START_LABEL = 'Start voice-to-voice session';
 const STOP_LABEL = 'Stop voice-to-voice session';
+
+/** Why a session ended on its own, in one short line under the button. */
+const ERROR_TEXT: Record<SessionError, string> = {
+  mic: 'Microphone unavailable — check permission.',
+  ear: 'The ear is not running — start it with voice\\start-hear.ps1.',
+  send: 'Could not send the prompt.',
+  error: 'Voice session stopped unexpectedly.',
+};
 
 const WRAP_STYLE: CSSProperties = {
   display: 'flex',
@@ -62,6 +72,30 @@ const HINT_STYLE: CSSProperties = {
   fontSize: '11px',
   lineHeight: 1.35,
 };
+
+const ERROR_STYLE: CSSProperties = {
+  margin: 0,
+  color: 'var(--error)',
+  fontSize: '11px',
+  lineHeight: 1.35,
+};
+
+/**
+ * The session's state and its last error as one primitive, so
+ * `useSyncExternalStore` compares strings (a fresh object every call would
+ * re-render forever).
+ */
+function sessionSnapshot(): string {
+  return `${sessionState()}|${sessionError() ?? ''}`;
+}
+
+/** Splits a snapshot back into the state and the error (null when there is none). */
+function readSnapshot(snapshot: string): [SessionState, SessionError | null] {
+  const split = snapshot.indexOf('|');
+  const state = snapshot.slice(0, split);
+  const error = snapshot.slice(split + 1);
+  return [state as SessionState, error === '' ? null : (error as SessionError)];
+}
 
 /** The standby microphone: a capsule on its stand. */
 function MicIcon() {
@@ -123,10 +157,13 @@ function WaveIcon() {
  * one click stops it. It follows the session's own state through
  * `subscribeSession`, so every other way a session starts or ends is shown
  * here too: the button is pressed and names the live state whenever the
- * session is not off. The hint under it stays small and always visible.
+ * session is not off. A session that failed on its own leaves a short status
+ * line under the button while it is off, saying why it stopped. The hint under
+ * it stays small and always visible.
  */
 export function VoiceSessionButton(): JSX.Element {
-  const state = useSyncExternalStore(subscribeSession, sessionState);
+  const snapshot = useSyncExternalStore(subscribeSession, sessionSnapshot);
+  const [state, error] = readSnapshot(snapshot);
   const active = state !== 'off';
 
   const toggle = () => {
@@ -147,6 +184,11 @@ export function VoiceSessionButton(): JSX.Element {
         {active ? <WaveIcon /> : <MicIcon />}
         <span className="voice-session-label">{LABELS[state]}</span>
       </button>
+      {state === 'off' && error !== null ? (
+        <p className="voice-session-error" role="status" style={ERROR_STYLE}>
+          {ERROR_TEXT[error]}
+        </p>
+      ) : null}
       <p className="voice-session-hint" style={HINT_STYLE}>
         {HINT}
       </p>

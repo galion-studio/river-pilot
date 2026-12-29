@@ -32,7 +32,9 @@ beforeEach(() => {
   localStorage.clear();
   registerSendPrompt(null);
   stubs.submit.mockClear();
+  stubs.submit.mockImplementation(() => Promise.resolve());
   stubs.launchCommitted.mockClear();
+  stubs.launchCommitted.mockImplementation(() => Promise.resolve());
   stubs.reportUnscoped.mockClear();
 });
 
@@ -82,10 +84,38 @@ describe('sendPrompt', () => {
     expect(stubs.submit).not.toHaveBeenCalled();
   });
 
+  it('stays false synchronously for blank text even with an async sender', () => {
+    const sender = vi.fn(async () => true);
+    registerSendPrompt(sender);
+    expect(sendPrompt('')).toBe(false);
+    expect(sendPrompt('   ')).toBe(false);
+    expect(sender).not.toHaveBeenCalled();
+  });
+
+  it('returns the promise an async sender answers with', async () => {
+    const sender = vi.fn(() => Promise.resolve(true));
+    registerSendPrompt(sender);
+    const answer = sendPrompt('  hello  ');
+    expect(answer).toBeInstanceOf(Promise);
+    await expect(answer).resolves.toBe(true);
+    expect(sender).toHaveBeenCalledTimes(1);
+    expect(sender).toHaveBeenCalledWith('hello');
+  });
+
+  it('keeps an async sender refusal as a promise resolving false', async () => {
+    const sender = vi.fn(async () => false);
+    registerSendPrompt(sender);
+    const answer = sendPrompt('hello');
+    expect(answer).toBeInstanceOf(Promise);
+    await expect(answer).resolves.toBe(false);
+    expect(sender).toHaveBeenCalledWith('hello');
+  });
+
   it('submits through the outbox into the selected thread when no sender is registered', async () => {
     localStorage.setItem(SELECTED_KEY, 'thread-1');
-    expect(sendPrompt('  hello there  ')).toBe(true);
-    await vi.waitFor(() => expect(stubs.submit).toHaveBeenCalledTimes(1));
+    const answer = sendPrompt('  hello there  ');
+    expect(answer).toBeInstanceOf(Promise);
+    await expect(answer).resolves.toBe(true);
     expect(stubs.launchCommitted).toHaveBeenCalledTimes(1);
     expect(stubs.launchCommitted.mock.invocationCallOrder[0]).toBeLessThan(
       stubs.submit.mock.invocationCallOrder[0],
@@ -104,9 +134,13 @@ describe('sendPrompt', () => {
 
   it('gives each prompt its own id, as every send does', async () => {
     localStorage.setItem(SELECTED_KEY, 'thread-1');
-    expect(sendPrompt('first')).toBe(true);
-    expect(sendPrompt('second')).toBe(true);
-    await vi.waitFor(() => expect(stubs.submit).toHaveBeenCalledTimes(2));
+    const first = sendPrompt('first');
+    const second = sendPrompt('second');
+    expect(first).toBeInstanceOf(Promise);
+    expect(second).toBeInstanceOf(Promise);
+    await expect(first).resolves.toBe(true);
+    await expect(second).resolves.toBe(true);
+    expect(stubs.submit).toHaveBeenCalledTimes(2);
     expect(sent(0).id).not.toBe(sent(1).id);
     expect([sent(0).prompt, sent(1).prompt]).toEqual(['first', 'second']);
   });
@@ -129,35 +163,103 @@ describe('sendPrompt', () => {
     expect(stubs.submit).not.toHaveBeenCalled();
   });
 
-  it('reports a failed submission to the debug log, as the composer does', async () => {
-    stubs.submit.mockImplementationOnce(() => Promise.reject(new Error('host is offline')));
+  it('reports a failed submission and resolves false, as the composer does', async () => {
+    const offline = new Error('host is offline');
+    stubs.submit.mockImplementationOnce(() => Promise.reject(offline));
     localStorage.setItem(SELECTED_KEY, 'thread-1');
-    expect(sendPrompt('hello')).toBe(true);
-    await vi.waitFor(() => expect(stubs.reportUnscoped).toHaveBeenCalledTimes(1));
+    await expect(sendPrompt('hello')).resolves.toBe(false);
+    expect(stubs.reportUnscoped).toHaveBeenCalledTimes(1);
+    expect(stubs.reportUnscoped).toHaveBeenCalledWith(offline);
     expect(stubs.reportUnscoped.mock.calls[0][0]).toBeInstanceOf(Error);
   });
 });
 
 describe('sendPromptTo', () => {
-  it('submits to the thread it is given', async () => {
-    expect(sendPromptTo('thread-2', 'hi')).toBe(true);
-    await vi.waitFor(() => expect(stubs.submit).toHaveBeenCalledTimes(1));
+  it('submits to the thread it is given and resolves true once the outbox took it', async () => {
+    const answer = sendPromptTo('thread-2', 'hi');
+    expect(answer).toBeInstanceOf(Promise);
+    await expect(answer).resolves.toBe(true);
+    expect(stubs.launchCommitted).toHaveBeenCalledTimes(1);
+    expect(stubs.launchCommitted.mock.invocationCallOrder[0]).toBeLessThan(
+      stubs.submit.mock.invocationCallOrder[0],
+    );
     expect(sent()).toMatchObject({ threadId: 'thread-2', prompt: 'hi' });
     expect(sent().id).toMatch(UUID);
     expect(stubs.submit.mock.calls[0][1]).toBeNull();
+    expect(stubs.reportUnscoped).not.toHaveBeenCalled();
+  });
+
+  it('does not resolve until the outbox send settles', async () => {
+    let finish!: () => void;
+    stubs.submit.mockImplementationOnce(() => new Promise<void>((resolve) => (finish = resolve)));
+    const pending = sendPromptTo('thread-2', 'hi');
+    let outcome: boolean | undefined;
+    void pending.then((value) => (outcome = value));
+    await vi.waitFor(() => expect(stubs.submit).toHaveBeenCalledTimes(1));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(outcome).toBeUndefined();
+    finish();
+    await expect(pending).resolves.toBe(true);
+    expect(outcome).toBe(true);
   });
 
   it('trims the thread id and the text', async () => {
-    expect(sendPromptTo('  thread-2  ', '  hi  ')).toBe(true);
-    await vi.waitFor(() => expect(stubs.submit).toHaveBeenCalledTimes(1));
+    await expect(sendPromptTo('  thread-2  ', '  hi  ')).resolves.toBe(true);
+    expect(stubs.submit).toHaveBeenCalledTimes(1);
     expect(sent()).toMatchObject({ threadId: 'thread-2', prompt: 'hi' });
   });
 
-  it('refuses a blank thread id or blank text', async () => {
-    expect(sendPromptTo('', 'hi')).toBe(false);
-    expect(sendPromptTo('   ', 'hi')).toBe(false);
-    expect(sendPromptTo('thread-2', '   ')).toBe(false);
-    await Promise.resolve();
+  it('refuses a blank thread id or blank text with a false promise', async () => {
+    const answers = [
+      sendPromptTo('', 'hi'),
+      sendPromptTo('   ', 'hi'),
+      sendPromptTo('thread-2', '   '),
+    ];
+    for (const answer of answers) {
+      expect(answer).toBeInstanceOf(Promise);
+      await expect(answer).resolves.toBe(false);
+    }
+    expect(stubs.launchCommitted).not.toHaveBeenCalled();
     expect(stubs.submit).not.toHaveBeenCalled();
+    expect(stubs.reportUnscoped).not.toHaveBeenCalled();
+  });
+
+  it('resolves false when the launch gate rejects', async () => {
+    const rolledBack = new Error('launch rolled back');
+    stubs.launchCommitted.mockRejectedValueOnce(rolledBack);
+    await expect(sendPromptTo('thread-2', 'hi')).resolves.toBe(false);
+    expect(stubs.submit).not.toHaveBeenCalled();
+    expect(stubs.reportUnscoped).toHaveBeenCalledTimes(1);
+    expect(stubs.reportUnscoped).toHaveBeenCalledWith(rolledBack);
+  });
+
+  it('resolves false when the launch gate throws', async () => {
+    const broken = new Error('no launch gate');
+    stubs.launchCommitted.mockImplementationOnce(() => {
+      throw broken;
+    });
+    await expect(sendPromptTo('thread-2', 'hi')).resolves.toBe(false);
+    expect(stubs.submit).not.toHaveBeenCalled();
+    expect(stubs.reportUnscoped).toHaveBeenCalledTimes(1);
+    expect(stubs.reportUnscoped).toHaveBeenCalledWith(broken);
+  });
+
+  it('resolves false and reports when the outbox send rejects', async () => {
+    const refused = new Error('compose_send failed');
+    stubs.submit.mockImplementationOnce(() => Promise.reject(refused));
+    await expect(sendPromptTo('thread-2', 'hi')).resolves.toBe(false);
+    expect(stubs.reportUnscoped).toHaveBeenCalledTimes(1);
+    expect(stubs.reportUnscoped).toHaveBeenCalledWith(refused);
+  });
+
+  it('resolves false and reports when the outbox send throws synchronously', async () => {
+    const crashed = new Error('outbox is broken');
+    stubs.submit.mockImplementationOnce(() => {
+      throw crashed;
+    });
+    await expect(sendPromptTo('thread-2', 'hi')).resolves.toBe(false);
+    expect(stubs.reportUnscoped).toHaveBeenCalledTimes(1);
+    expect(stubs.reportUnscoped).toHaveBeenCalledWith(crashed);
   });
 });

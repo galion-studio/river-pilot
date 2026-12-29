@@ -665,6 +665,83 @@ describe('isSpeaking', () => {
   });
 });
 
+describe('suppressAutoSpeak', () => {
+  it('silences speak while it is on, and speak says the reply again once lifted', async () => {
+    state.voiceStore.set({ autoSpeak: true, muted: false });
+    const fetch = stubFetch(async () => reply(true));
+    voice.suppressAutoSpeak(true);
+    await voice.speak('Automatic reply.');
+    expect(fetch).not.toHaveBeenCalled();
+    expect(voice.isSpeaking()).toBe(false);
+
+    voice.suppressAutoSpeak(false);
+    await voice.speak('Automatic reply.');
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(said(fetch)).toEqual({ text: 'Automatic reply.' });
+  });
+
+  it('drops an automatic reply already being fetched when it turns on', async () => {
+    state.voiceStore.set({ autoSpeak: true, muted: false });
+    let answer: (value: ReturnType<typeof reply>) => void = () => {};
+    const pending = new Promise<ReturnType<typeof reply>>((resolve) => {
+      answer = resolve;
+    });
+    const fetch = stubFetch(() => pending);
+    const speaking = voice.speak('Automatic reply.');
+    await Promise.resolve();
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    voice.suppressAutoSpeak(true);
+    answer(reply(true));
+    await speaking;
+    expect(FakeAudio.made).toHaveLength(0);
+    expect(voice.isSpeaking()).toBe(false);
+  });
+
+  it('keeps followReplies quiet while on, yet speakNow still sends the reply to /say', async () => {
+    state.voiceStore.set({ autoSpeak: true, muted: false });
+    const fetch = stubFetch(async () => reply(true));
+    const thread = fakeTranscript({ items: [] });
+    voice.suppressAutoSpeak(true);
+    const stop = voice.followReplies('t1', thread.watch, { current: null });
+    thread.show({ items: [item('a', { seq: 2, text: 'Session reply.' })] });
+    await Promise.resolve();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(FakeAudio.made).toHaveLength(0);
+
+    // The session speaks the same reply itself.
+    await voice.speakNow('Session reply.');
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(said(fetch)).toEqual({ text: 'Session reply.' });
+    stop();
+    voice.suppressAutoSpeak(false);
+  });
+
+  it('after lifting, followReplies says the next reply but not one it passed over', async () => {
+    state.voiceStore.set({ autoSpeak: true, muted: false });
+    const fetch = stubFetch(async () => reply(true));
+    const thread = fakeTranscript({ items: [] });
+    voice.suppressAutoSpeak(true);
+    const stop = voice.followReplies('t1', thread.watch, { current: null });
+    const spokenBySession = item('a', { seq: 2, text: 'Session reply.' });
+    thread.show({ items: [spokenBySession] });
+    await Promise.resolve();
+    expect(fetch).not.toHaveBeenCalled();
+
+    voice.suppressAutoSpeak(false);
+    // The reply the session spoke is remembered, so it is not said again...
+    thread.show({ items: [spokenBySession, { ...spokenBySession, rev: 2 }] });
+    await Promise.resolve();
+    expect(fetch).not.toHaveBeenCalled();
+
+    // ...while the next reply is said.
+    thread.show({ items: [spokenBySession, item('b', { seq: 3, text: 'Next reply.' })] });
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    expect(said(fetch)).toEqual({ text: 'Next reply.' });
+    stop();
+  });
+});
+
 describe('followReplies', () => {
   const oldReply = item('old', { seq: 1, text: 'Old reply.' });
   const userMessage = item('user', { seq: 2, kind: 'user', text: 'What time is it?' });

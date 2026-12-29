@@ -5,6 +5,10 @@
  * the user asks for by hand (`speakNow`) needs only a loopback `url`. One
  * reply plays at a time: the next stops the one before it. Every failure is
  * swallowed — a silent reply is better than a window that complains.
+ *
+ * While a voice-to-voice session runs it speaks each reply itself through
+ * `speakNow`, so `suppressAutoSpeak(true)` keeps the automatic path (`speak`,
+ * and so `followReplies`) quiet until the session ends.
  */
 import type { TranscriptCache } from './transcripts';
 import type { Item } from './types';
@@ -126,6 +130,27 @@ export function autoSpeakOn(): boolean {
   return shouldSpeak(voiceStore.get());
 }
 
+/** True while a voice-to-voice session owns the speaking: the automatic path says nothing. */
+let autoSpeakSuppressed = false;
+
+/**
+ * Holds the automatic reply speaking off while `on`, and lets it resume with
+ * `false`. The voice-to-voice session speaks its replies itself through
+ * `speakNow`, so `speak` — and with it `followReplies` — must not send the
+ * same reply to /say a second time. `speakNow` ignores this flag. A reply
+ * `speak` was already fetching is dropped when the request returns, and
+ * `followReplies` still remembers every reply it saw, so none it passed over
+ * is said once the flag is lifted.
+ */
+export function suppressAutoSpeak(on: boolean): void {
+  autoSpeakSuppressed = on === true;
+}
+
+/** Whether an automatic reply may be spoken right now: not suppressed and the settings ask for it. */
+function autoSpeakAllowed(): boolean {
+  return !autoSpeakSuppressed && autoSpeakOn();
+}
+
 /**
  * Whether `settings` name a loopback voice service a forced reply may be said
  * through. `voiceUrl` falls back to the default service for anything else, so
@@ -176,12 +201,14 @@ async function say(text: string, gate: () => boolean): Promise<void> {
 
 /**
  * Speaks `text` aloud through the loopback voice service when `autoSpeak` is
- * on, the mic is not muted and `url` is loopback. A reply already playing
+ * on, the mic is not muted, `url` is loopback and a voice-to-voice session is
+ * not holding auto-speak off (`suppressAutoSpeak`). A reply already playing
  * stops before the next starts. Nothing is said, and nothing thrown, when the
  * settings say no or the service is away.
  */
 export async function speak(text: string): Promise<void> {
-  await say(text, autoSpeakOn);
+  if (!autoSpeakAllowed()) return;
+  await say(text, autoSpeakAllowed);
 }
 
 /**
@@ -210,9 +237,10 @@ export interface ReplyMemory {
 /**
  * Speaks each assistant reply that finishes in `threadId` while it is
  * followed: once per reply, never a reply the transcript already held when
- * following began, never a message the user wrote. `memory`, a ref's, lets a
- * thread switch start over with the new thread's history; the return value
- * unfollows.
+ * following began, never a message the user wrote. While `suppressAutoSpeak`
+ * is on nothing is said here, yet each reply is still remembered so it is not
+ * said when the flag is lifted. `memory`, a ref's, lets a thread switch start
+ * over with the new thread's history; the return value unfollows.
  */
 export function followReplies(
   threadId: string,

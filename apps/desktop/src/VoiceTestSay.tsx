@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type JSX } from 'react';
 import { voiceSay } from './voiceApi';
+import { sayWaitMs } from './voiceSpeak';
 
 /** The phrase the speaker test opens with. */
 const DEFAULT_PHRASE = "Hi. I'm here. This is my voice.";
@@ -102,7 +103,14 @@ export function VoiceTestSay({
     const startedAt = Date.now();
     let bytes: ArrayBuffer | null;
     try {
-      bytes = await voiceSay(url, phraseToSay);
+      // The clone mouth needs the long wait (sayWaitMs: 600 s for chatterbox);
+      // piper and the rest keep voiceSay's own default timeout, passed as no
+      // third argument so their call is the same two-argument call as before.
+      const waitMs = sayWaitMs({ mouth });
+      bytes =
+        waitMs === undefined
+          ? await voiceSay(url, phraseToSay)
+          : await voiceSay(url, phraseToSay, waitMs);
     } catch {
       bytes = null;
     }

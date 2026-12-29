@@ -6,9 +6,10 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { VoiceTestSay } from '../src/VoiceTestSay';
+import { sayWaitMs } from '../src/voiceSpeak';
 
 const api = vi.hoisted(() => ({
-  voiceSay: vi.fn<(url: string, text: string) => Promise<ArrayBuffer | null>>(),
+  voiceSay: vi.fn<(url: string, text: string, timeoutMs?: number) => Promise<ArrayBuffer | null>>(),
 }));
 
 vi.mock('../src/voiceApi', () => ({
@@ -159,6 +160,8 @@ describe('VoiceTestSay', () => {
 
     expect(api.voiceSay).toHaveBeenCalledTimes(1);
     expect(api.voiceSay).toHaveBeenCalledWith(URL_BASE, "Hi. I'm here. This is my voice.");
+    // piper keeps the default timeout: sayWaitMs returns undefined for it.
+    expect(api.voiceSay.mock.calls[0][2]).toBe(sayWaitMs({ mouth: 'piper' }));
     expect(status().textContent).toBe('Saying…');
     expect(FakeAudio.made).toHaveLength(0);
     expect(created).toEqual([]);
@@ -209,6 +212,21 @@ describe('VoiceTestSay', () => {
     );
   });
 
+  it('gives the chatterbox mouth the clone wait instead of the default', async () => {
+    api.voiceSay.mockResolvedValue(new ArrayBuffer(WAV_BYTES));
+    await mount({ mouth: 'chatterbox', voice: 'clone-voice' });
+    await click(playButton());
+    await settle();
+    expect(api.voiceSay).toHaveBeenCalledTimes(1);
+    expect(api.voiceSay).toHaveBeenCalledWith(
+      URL_BASE,
+      "Hi. I'm here. This is my voice.",
+      sayWaitMs({ mouth: 'chatterbox' }),
+    );
+    // The clone budget the voice service itself waits for (voiceSpeak.ts CLONE_WAIT_MS).
+    expect(api.voiceSay.mock.calls[0][2]).toBe(600_000);
+  });
+
   it('pauses and revokes on Stop, and lets go when the audio ends', async () => {
     api.voiceSay.mockResolvedValue(new ArrayBuffer(WAV_BYTES));
     await mount();
@@ -247,6 +265,8 @@ describe('VoiceTestSay', () => {
     await settle();
 
     expect(api.voiceSay).toHaveBeenCalledWith(URL_BASE, "Hi. I'm here. This is my voice.");
+    // piper keeps the default timeout: sayWaitMs returns undefined for it.
+    expect(api.voiceSay.mock.calls[0][2]).toBe(sayWaitMs({ mouth: 'piper' }));
     expect(status().textContent).toBe(`The voice service did not answer on ${URL_BASE}.`);
     expect(FakeAudio.made).toHaveLength(0);
     expect(created).toEqual([]);
@@ -263,6 +283,7 @@ describe('VoiceTestSay', () => {
       'http://127.0.0.1:7899',
       "Hi. I'm here. This is my voice.",
     );
+    expect(api.voiceSay.mock.calls[0][2]).toBe(sayWaitMs({ mouth: 'piper' }));
     expect(status().textContent).toBe('The voice service did not answer on http://127.0.0.1:7899.');
   });
 

@@ -21,13 +21,16 @@ import { reportUnscoped } from './report';
 /** Where App.tsx keeps the focused thread (written as the selection moves). */
 const SELECTED_KEY = 'river-pilot-selected';
 
-let handler: ((text: string) => boolean) | null = null;
+let handler: ((text: string) => boolean | Promise<boolean>) | null = null;
 
 /**
  * Installs the sender for the focused composer's thread (`ThreadChat.tsx`
- * registers on mount and unregisters on unmount); `null` clears it.
+ * registers on mount and unregisters on unmount); `null` clears it. The
+ * sender may answer at once or with a promise, as the outbox send does.
  */
-export function registerSendPrompt(fn: ((text: string) => boolean) | null): void {
+export function registerSendPrompt(
+  fn: ((text: string) => boolean | Promise<boolean>) | null,
+): void {
   handler = fn;
 }
 
@@ -45,16 +48,22 @@ function activeThread(): string {
  * Send does: the outbox shows it at once, keeps it durably, and hands it to
  * the thread's host (`outbox.ts` `submit` -> `compose_send`), which gives it
  * to the agent. Nothing of the composer draft is read or cleared, so text the
- * user is typing stays where it is. Returns false when the thread or the
- * text is blank.
+ * user is typing stays where it is.
+ *
+ * Resolves true once the outbox has accepted the message (the host answered
+ * `compose_send`), and false when the thread or the text is blank, when the
+ * launch gate rejects, or when `submit` rejects or throws; the failure is
+ * reported to the debug log. The voice session waits on this so a failed send
+ * ends the session instead of waiting out the reply timeout.
  */
-export function sendPromptTo(threadId: string, text: string): boolean {
+export function sendPromptTo(threadId: string, text: string): Promise<boolean> {
   const thread = threadId.trim();
   const prompt = text.trim();
-  if (!thread || !prompt) return false;
+  if (!thread || !prompt) return Promise.resolve(false);
   // As `submitComposer` does before its `submit`: the outbox refuses a send
   // made while this launch can still be rolled back.
-  void launchCommitted()
+  return Promise.resolve()
+    .then(() => launchCommitted())
     .then(() =>
       submit(
         {
@@ -68,18 +77,24 @@ export function sendPromptTo(threadId: string, text: string): boolean {
         null,
       ),
     )
-    .catch((error: unknown) => reportUnscoped(error));
-  return true;
+    .then(
+      () => true,
+      (error: unknown) => {
+        reportUnscoped(error);
+        return false;
+      },
+    );
 }
 
 /**
  * Submits `text` as the user's message in the active thread, trimmed. The
  * focused composer's sender answers when one is registered (its thread is
- * the live one, and false means it would not take it); otherwise the thread
- * the window has selected takes it. False when the text is blank, when no
- * thread is active, or when the registered sender refused it.
+ * the live one; false means it would not take it, a promise settles when the
+ * outbox does); otherwise the thread the window has selected takes it, and
+ * its promise is returned as is. False at once when the text is blank, when
+ * no thread is active, or when the registered sender refused it.
  */
-export function sendPrompt(text: string): boolean {
+export function sendPrompt(text: string): boolean | Promise<boolean> {
   const prompt = text.trim();
   if (!prompt) return false;
   if (handler) return handler(prompt);

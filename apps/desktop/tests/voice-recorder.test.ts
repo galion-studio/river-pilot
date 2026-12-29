@@ -16,6 +16,11 @@ interface FakeProcessor extends FakeNode {
   onaudioprocess: ((event: AudioProcessingEvent) => void) | null;
 }
 
+/** What a fake getUserMedia stream offers: its tracks, each a stop spy. */
+interface FakeStream {
+  getTracks: () => { stop: ReturnType<typeof vi.fn> }[];
+}
+
 /** A stand-in AudioContext: records the graph it was asked to build and whether it was closed. */
 class FakeAudioContext {
   static made: FakeAudioContext[] = [];
@@ -273,6 +278,61 @@ describe('recordUntilStopped', () => {
     expect(context.close).toHaveBeenCalledTimes(1);
     await expect(recorder.stop()).resolves.toBeNull();
     expect(() => recorder.cancel()).not.toThrow();
+  });
+
+  it('release clears onaudioprocess so the handler and its frames can be collected', async () => {
+    stubMic();
+    const stopped = await recordUntilStopped();
+    const stoppedContext = FakeAudioContext.made[0];
+    const stoppedProcessor = stoppedContext.processors[0];
+    pushFrames(stoppedContext, tone(440, 4800, 48000));
+    expect(stoppedProcessor.onaudioprocess).not.toBeNull();
+
+    await stopped.stop();
+    expect(stoppedProcessor.onaudioprocess).toBeNull();
+
+    const cancelled = await recordUntilStopped();
+    const cancelledProcessor = FakeAudioContext.made[1].processors[0];
+    expect(cancelledProcessor.onaudioprocess).not.toBeNull();
+
+    cancelled.cancel();
+    expect(cancelledProcessor.onaudioprocess).toBeNull();
+  });
+
+  it('cancel while getUserMedia is pending stops the stream and builds no graph', async () => {
+    const stopTrack = vi.fn();
+    let deliver!: (stream: FakeStream) => void;
+    const getUserMedia = vi.fn(
+      () =>
+        new Promise<FakeStream>((resolve) => {
+          deliver = resolve;
+        }),
+    );
+    vi.stubGlobal('navigator', { mediaDevices: { getUserMedia } });
+    vi.stubGlobal('AudioContext', FakeAudioContext);
+
+    const pending = recordUntilStopped();
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+    pending.cancel();
+    deliver({ getTracks: () => [{ stop: stopTrack }] });
+    const recorder = await pending;
+
+    expect(stopTrack).toHaveBeenCalledTimes(1);
+    expect(FakeAudioContext.made).toHaveLength(0);
+    expect(() => recorder.cancel()).not.toThrow();
+    await expect(recorder.stop()).resolves.toBeNull();
+  });
+
+  it('cancel on the pending recording after the microphone opened releases it', async () => {
+    const { stopTrack } = stubMic();
+    const pending = recordUntilStopped();
+    await pending;
+    const context = FakeAudioContext.made[0];
+
+    pending.cancel();
+
+    expect(stopTrack).toHaveBeenCalledTimes(1);
+    expect(context.close).toHaveBeenCalledTimes(1);
   });
 
   it('keeps no recording state between calls', async () => {
