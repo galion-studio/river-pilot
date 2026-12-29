@@ -187,6 +187,44 @@ Piper service the service's `/health` `requests` counter went 0 → 2 with it
 on, 0 → 0 with it off, 2 → 2 with the mic muted (`W5-AUTOSPEAK-LIVE.md`, a bench note kept outside this repository; a browser page on the lab's fake host, not a
 Tauri window).
 
+### Wave 6: what is new to try (working tree on top of `8394d9c`)
+
+- **Settings → Voice → Test the voice**: the **Voice flow** diagram
+  (`Mic → VAD → Ear → Thread → Mouth → Speaker`), the **Speaker test** (type or
+  pick a phrase, **Play** → `POST /say` → the WAV plays; shows the duration,
+  mouth, voice and round-trip ms) and the **Microphone test** (press **Test the
+  microphone**, speak; live level bar, then **Speech detected** or **Only
+  silence or background noise**, and **Vosk heard: "…"** when the ear is
+  running). With no ear the mic test still measures the level; only
+  transcription needs the ear. The full user page is
+  [Testing the voice](voice-testing.md).
+- **Speaker button on replies**: a finished assistant reply has a small speaker
+  button beside **Copy** (aria-label "Speak this reply"); it speaks that reply
+  once, whatever the **Speak replies aloud** checkbox says, and a second click
+  stops it.
+- **Dictate button in the prompt field**: the microphone button beside the
+  composer records up to 15 s, sends the clip to the ear, and appends the text
+  to the draft without sending it.
+- **Voice-to-voice session**: the session button beside the prompt field runs
+  the loop — listening, the ear, the active thread, the reply spoken (by the
+  session itself, so it works with **Speak replies aloud** either way; starting
+  a session un-mutes the mic flag) — until you press the button again. Talking
+  over the reply (a level spike) stops it and the session listens again.
+  Needs the ear running and a thread open.
+- **The ear sidecar** (nest only; the fork keeps no machine path): a loopback
+  Vosk HTTP ear on `127.0.0.1:7895` answering `GET /health` and `POST /hear`
+  with a WAV body → `{"ok":true,"text":"…"}`. Start it from the nest:
+
+  ```powershell
+  powershell -NoProfile -ExecutionPolicy Bypass -File "<nest>\voice\start-hear.ps1"
+  # -Status checks pid, tcp and the health JSON; -Stop stops the recorded pid
+  ```
+
+  `HEAR_ADDR` (or `start-hear.ps1 -Port <n>`) moves it; loopback only. The app
+  reads the ear URL from the device-local voice settings (`hearUrl`, default
+  `http://127.0.0.1:7895`). The voice service itself is unchanged: it still
+  has no ear, and `POST /mic` is still only a mute flag.
+
 ## Stop everything you started
 
 - **Route A:** Ctrl+C in the `pnpm run web` terminal, close the browser tab.

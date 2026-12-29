@@ -433,6 +433,238 @@ describe('speak', () => {
   });
 });
 
+describe('speakNow', () => {
+  it('speaks a forced reply while autoSpeak is off and the mic is muted', async () => {
+    state.voiceStore.set({ autoSpeak: false, muted: true }); // the defaults
+    expect(voice.shouldSpeak(state.voiceStore.get())).toBe(false);
+    const fetch = stubFetch(async () => reply(true));
+    await voice.speakNow('Say this one.');
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const [url, init] = fetch.mock.calls[0];
+    expect(url).toBe('http://127.0.0.1:7891/say');
+    expect(init).toMatchObject({
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+    });
+    expect(said(fetch)).toEqual({ text: 'Say this one.' });
+    expect(FakeAudio.made).toHaveLength(1);
+    const audio = FakeAudio.made[0];
+    expect(audio.src).toBe(created[0]);
+    expect(audio.play).toHaveBeenCalledTimes(1);
+    const blob = vi.mocked(URL.createObjectURL).mock.calls[0][0];
+    expect(blob).toBeInstanceOf(Blob);
+    expect((blob as Blob).type).toBe('audio/wav');
+  });
+
+  it('keeps saying a forced reply when the settings are muted while it is being made', async () => {
+    let answer!: (value: ReturnType<typeof reply>) => void;
+    stubFetch(() => new Promise((resolve) => (answer = resolve)));
+    const speaking = voice.speakNow('Forced reply.');
+    state.voiceStore.set({ autoSpeak: false, muted: true });
+    answer(reply(true));
+    await speaking;
+    expect(FakeAudio.made).toHaveLength(1);
+    expect(FakeAudio.made[0].play).toHaveBeenCalledTimes(1);
+  });
+
+  it('does nothing for a URL that is not loopback', async () => {
+    const fetch = stubFetch(async () => reply(true));
+    state.voiceStore.set({ url: 'http://example.com:7891' });
+    await voice.speakNow('Hello.');
+    state.voiceStore.set({ url: 'http://10.0.0.5:7891' });
+    await voice.speakNow('Hello.');
+    expect(fetch).not.toHaveBeenCalled();
+    expect(FakeAudio.made).toHaveLength(0);
+  });
+
+  it('says nothing when there is nothing to say', async () => {
+    const fetch = stubFetch(async () => reply(true));
+    await voice.speakNow('   \n ');
+    expect(fetch).not.toHaveBeenCalled();
+    expect(FakeAudio.made).toHaveLength(0);
+  });
+
+  it('speaks only the first 600 characters of a long forced reply', async () => {
+    const fetch = stubFetch(async () => reply(true));
+    await voice.speakNow('x'.repeat(700));
+    expect((said(fetch) as { text: string }).text).toHaveLength(600);
+  });
+
+  it('stops the reply playing before the forced one starts', async () => {
+    state.voiceStore.set({ autoSpeak: true, muted: false });
+    const fetch = stubFetch(async () => reply(true));
+    await voice.speak('Older automatic reply.');
+    await voice.speakNow('Forced reply.');
+    expect(FakeAudio.made).toHaveLength(2);
+    const [older, forced] = FakeAudio.made;
+    expect(older.pause).toHaveBeenCalledTimes(1);
+    expect(revoked).toEqual([created[0]]);
+    expect(forced.src).toBe(created[1]);
+    expect(forced.play).toHaveBeenCalledTimes(1);
+    expect(older.pause.mock.invocationCallOrder[0]).toBeLessThan(
+      forced.play.mock.invocationCallOrder[0],
+    );
+    expect(said(fetch)).toEqual({ text: 'Forced reply.' });
+
+    // A newer forced reply stops the older forced one just the same.
+    await voice.speakNow('Newer forced reply.');
+    expect(FakeAudio.made).toHaveLength(3);
+    expect(forced.pause).toHaveBeenCalledTimes(1);
+    expect(revoked).toEqual([created[0], created[1]]);
+    expect(FakeAudio.made[2].src).toBe(created[2]);
+    expect(FakeAudio.made[2].play).toHaveBeenCalledTimes(1);
+  });
+
+  it('a newer speak() replaces the forced reply', async () => {
+    state.voiceStore.set({ autoSpeak: true, muted: false });
+    stubFetch(async () => reply(true));
+    await voice.speakNow('Forced reply.');
+    await voice.speak('Automatic reply.');
+    expect(FakeAudio.made).toHaveLength(2);
+    const [forced, automatic] = FakeAudio.made;
+    expect(forced.pause).toHaveBeenCalledTimes(1);
+    expect(revoked).toEqual([created[0]]);
+    expect(automatic.src).toBe(created[1]);
+    expect(automatic.play).toHaveBeenCalledTimes(1);
+    expect(automatic.pause).not.toHaveBeenCalled();
+  });
+
+  it('stopSpeaking silences the forced reply playing and drops one still being fetched', async () => {
+    stubFetch(async () => reply(true));
+    await voice.speakNow('Playing forced reply.');
+    voice.stopSpeaking();
+    expect(FakeAudio.made[0].pause).toHaveBeenCalledTimes(1);
+    expect(revoked).toEqual([created[0]]);
+
+    let answer!: (value: ReturnType<typeof reply>) => void;
+    stubFetch(() => new Promise((resolve) => (answer = resolve)));
+    const late = voice.speakNow('Late forced reply.');
+    voice.stopSpeaking();
+    answer(reply(true));
+    await late;
+    expect(FakeAudio.made).toHaveLength(1);
+  });
+
+  it('stopSpeaking aborts the /say of a forced reply still being made', async () => {
+    let signal: AbortSignal | undefined;
+    stubFetch(
+      (_url, init) =>
+        new Promise((_resolve, reject) => {
+          signal = init?.signal ?? undefined;
+          signal?.addEventListener('abort', () => reject(new Error('aborted')));
+        }),
+    );
+    const speaking = voice.speakNow('Being made.');
+    expect(signal?.aborted).toBe(false);
+    voice.stopSpeaking();
+    expect(signal?.aborted).toBe(true);
+    await speaking;
+    expect(FakeAudio.made).toHaveLength(0);
+  });
+
+  it('gives a forced reply the clone budget when the mouth is the clone', async () => {
+    vi.useFakeTimers();
+    try {
+      state.voiceStore.set({ mouth: 'chatterbox' }); // autoSpeak off, muted
+      let signal: AbortSignal | undefined;
+      stubFetch(
+        (_url, init) =>
+          new Promise((_resolve, reject) => {
+            signal = init?.signal ?? undefined;
+            signal?.addEventListener('abort', () => reject(new Error('aborted')));
+          }),
+      );
+      const speaking = voice.speakNow('Slow forced reply.');
+      expect(signal?.aborted).toBe(false);
+      // A Piper reply gives up after 30 s; a clone line is still being made then.
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(signal?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(570_000);
+      expect(signal?.aborted).toBe(true);
+      await speaking;
+      expect(FakeAudio.made).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('says nothing and holds no player when the service is away', async () => {
+    stubFetch(async () => reply(false));
+    await voice.speakNow('Hello.');
+    expect(FakeAudio.made).toHaveLength(0);
+
+    stubFetch(async () => {
+      throw new TypeError('connection refused');
+    });
+    await voice.speakNow('Hello.');
+    expect(FakeAudio.made).toHaveLength(0);
+    expect(voice.isSpeaking()).toBe(false);
+  });
+});
+
+describe('isSpeaking', () => {
+  it('is false when nothing is being said', () => {
+    expect(voice.isSpeaking()).toBe(false);
+  });
+
+  it('is true while a forced reply is being fetched, then while it plays, then false at its end', async () => {
+    let answer!: (value: ReturnType<typeof reply>) => void;
+    stubFetch(() => new Promise((resolve) => (answer = resolve)));
+    const speaking = voice.speakNow('Hello.');
+    expect(voice.isSpeaking()).toBe(true);
+    answer(reply(true));
+    await speaking;
+    expect(voice.isSpeaking()).toBe(true);
+    FakeAudio.made[0].end();
+    expect(voice.isSpeaking()).toBe(false);
+    expect(revoked).toEqual([created[0]]);
+  });
+
+  it('is false after stopSpeaking, while playing or while still being fetched', async () => {
+    stubFetch(async () => reply(true));
+    await voice.speakNow('Playing now.');
+    expect(voice.isSpeaking()).toBe(true);
+    voice.stopSpeaking();
+    expect(voice.isSpeaking()).toBe(false);
+
+    let answer!: (value: ReturnType<typeof reply>) => void;
+    stubFetch(() => new Promise((resolve) => (answer = resolve)));
+    const late = voice.speakNow('Late reply.');
+    expect(voice.isSpeaking()).toBe(true);
+    voice.stopSpeaking();
+    expect(voice.isSpeaking()).toBe(false);
+    answer(reply(true));
+    await late;
+    expect(voice.isSpeaking()).toBe(false);
+  });
+
+  it('is false when the window refuses to play the reply, and the blob is let go', async () => {
+    class RefusingAudio extends FakeAudio {
+      play = vi.fn(async () => {
+        throw new Error('NotAllowedError');
+      });
+    }
+    vi.stubGlobal('Audio', RefusingAudio);
+    const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
+    stubFetch(async () => reply(true));
+    await voice.speakNow('Refused.');
+    expect(FakeAudio.made).toHaveLength(1);
+    expect(FakeAudio.made[0].src).toBe(created[0]);
+    expect(voice.isSpeaking()).toBe(false);
+    expect(revoked).toEqual([created[0]]);
+    expect(debug).toHaveBeenCalledWith('Voice: could not play the reply', expect.any(Error));
+  });
+
+  it('tracks an automatic reply as well as a forced one', async () => {
+    state.voiceStore.set({ autoSpeak: true, muted: false });
+    stubFetch(async () => reply(true));
+    await voice.speak('Automatic reply.');
+    expect(voice.isSpeaking()).toBe(true);
+    voice.stopSpeaking();
+    expect(voice.isSpeaking()).toBe(false);
+  });
+});
+
 describe('followReplies', () => {
   const oldReply = item('old', { seq: 1, text: 'Old reply.' });
   const userMessage = item('user', { seq: 2, kind: 'user', text: 'What time is it?' });

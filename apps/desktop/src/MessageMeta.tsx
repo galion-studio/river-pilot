@@ -2,6 +2,7 @@ import { memo, useCallback, useContext, useLayoutEffect, useRef, type ReactNode 
 import { copyMessageClicked, registerMessageCopy } from './ContentContextMenu';
 import { shouldOfferReader } from './readerStore';
 import { elementRichHtml, markdownToRichHtml, messageMarkdownBody } from './richCopy';
+import { ReplySpeaker } from './ReplySpeaker';
 import { CutText } from './transcriptView';
 import { Timestamp } from './Timestamp';
 import type { Item } from './types';
@@ -76,6 +77,9 @@ export const MessageMeta = memo(function MessageMeta({
         >
           <CopyIcon />
         </button>
+      )}
+      {item.kind === 'assistant' && item.state === 'complete' && text.trim() !== '' && (
+        <ReplySpeaker text={text} />
       )}
       {fork && forkFrom && (
         <button

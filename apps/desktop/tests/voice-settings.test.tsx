@@ -7,8 +7,49 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { HearHealth } from '../src/hearClient';
 
 const STORAGE_KEY = 'riverPilot.voice.v1';
+
+// The ear health poll: hearHealth is stubbed so nothing contacts 127.0.0.1:7895.
+const hearApi = vi.hoisted(() => ({
+  hearHealth: vi.fn<(url: string) => Promise<HearHealth | null>>(),
+}));
+
+vi.mock('../src/hearClient', () => ({
+  hearHealth: hearApi.hearHealth,
+}));
+
+// The bench cards have their own tests; here they stand in as plain elements
+// that record the props the page hands them.
+vi.mock('../src/VoiceFlowDiagram', () => ({
+  VoiceFlowDiagram: (props: { mic: string; ear: string; mouth: string; voice: string }) => (
+    <div
+      data-testid="voice-flow-diagram"
+      data-mic={props.mic}
+      data-ear={props.ear}
+      data-mouth={props.mouth}
+      data-voice={props.voice}
+    />
+  ),
+}));
+
+vi.mock('../src/VoiceTestSay', () => ({
+  VoiceTestSay: (props: { url: string; mouth: string; voice: string }) => (
+    <div
+      data-testid="voice-test-say"
+      data-url={props.url}
+      data-mouth={props.mouth}
+      data-voice={props.voice}
+    />
+  ),
+}));
+
+vi.mock('../src/VoiceTestMic', () => ({
+  VoiceTestMic: (props: { hearUrl: string }) => (
+    <div data-testid="voice-test-mic" data-hear-url={props.hearUrl} />
+  ),
+}));
 
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
@@ -44,6 +85,8 @@ beforeEach(async () => {
   fetchCalls = [];
   onHealth = async () => reply(true, { ok: true, service: 'voice-serve' });
   onMic = async () => reply(true, {});
+  hearApi.hearHealth.mockReset();
+  hearApi.hearHealth.mockResolvedValue({ ok: true });
   const fetchStub: Fetch = (url, init) => {
     fetchCalls.push({ url, init });
     if (url.endsWith('/health')) return onHealth();
@@ -83,6 +126,9 @@ const alert = () => container.querySelector<HTMLElement>('[role="alert"]');
 const urlInput = () => container.querySelector<HTMLInputElement>('input[inputmode="url"]')!;
 const micButton = () => container.querySelector<HTMLButtonElement>('.voice-mic button')!;
 const checkbox = () => container.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+const diagram = () => container.querySelector<HTMLElement>('[data-testid="voice-flow-diagram"]')!;
+const sayCard = () => container.querySelector<HTMLElement>('[data-testid="voice-test-say"]')!;
+const micCard = () => container.querySelector<HTMLElement>('[data-testid="voice-test-mic"]')!;
 
 function radio(group: 'voice-persona' | 'voice-mouth', label: string): HTMLInputElement {
   const found = [...container.querySelectorAll<HTMLInputElement>(`input[name="${group}"]`)].find(
@@ -251,5 +297,98 @@ describe('VoiceSettings', () => {
     await act(async () => checkbox().click());
     expect(state.voiceStore.get().autoSpeak).toBe(false);
     expect(checkbox().checked).toBe(false);
+  });
+
+  it('renders the test bench between the status line and the service URL field', async () => {
+    await mount();
+    await settle();
+    const title = container.querySelector<HTMLElement>('.voice-test-title')!;
+    expect(title.textContent).toBe('Test the voice');
+    expect(status().compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      title.compareDocumentPosition(urlInput()) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(container.querySelector('.voice-bench .voice-tests')).not.toBeNull();
+    expect(diagram()).not.toBeNull();
+    expect(sayCard()).not.toBeNull();
+    expect(micCard()).not.toBeNull();
+    expect(container.textContent).toContain(
+      'Ear on http://127.0.0.1:7895 — start it with voice\\start-hear.ps1.',
+    );
+  });
+
+  it('feeds the diagram and the test cards from the service and ear health', async () => {
+    const health = deferred<Response>();
+    onHealth = () => health.promise;
+    const ear = deferred<HearHealth | null>();
+    hearApi.hearHealth.mockImplementation(() => ear.promise);
+    await mount();
+    await settle();
+
+    // Before either poll has answered: mouth off, ear unknown, mic unknown.
+    expect(diagram().dataset.mic).toBe('unknown');
+    expect(diagram().dataset.ear).toBe('unknown');
+    expect(diagram().dataset.mouth).toBe('off');
+    expect(diagram().dataset.voice).toBe('en_US-ljspeech-medium');
+    expect(hearApi.hearHealth).toHaveBeenCalledWith('http://127.0.0.1:7895');
+
+    health.resolve(reply(true, { ok: true, mouth: 'piper', voice: 'en_US-amy-medium' }));
+    ear.resolve({ ok: true, service: 'river-pilot-hear' });
+    await settle();
+
+    expect(diagram().dataset.mic).toBe('unknown');
+    expect(diagram().dataset.ear).toBe('ready');
+    expect(diagram().dataset.mouth).toBe('piper');
+    expect(diagram().dataset.voice).toBe('en_US-amy-medium');
+    expect(sayCard().dataset.url).toBe('http://127.0.0.1:7891');
+    expect(sayCard().dataset.mouth).toBe('piper');
+    expect(sayCard().dataset.voice).toBe('en_US-amy-medium');
+    expect(micCard().dataset.hearUrl).toBe('http://127.0.0.1:7895');
+  });
+
+  it('shows Chatterbox when the service says chatterbox and the ear off when it is null', async () => {
+    onHealth = async () => reply(true, { ok: true, mouth: 'chatterbox', voice: 'chatterbox' });
+    hearApi.hearHealth.mockResolvedValue(null);
+    await mount();
+    await settle();
+    expect(diagram().dataset.mouth).toBe('chatterbox');
+    expect(diagram().dataset.ear).toBe('off');
+    expect(diagram().dataset.voice).toBe('chatterbox');
+    expect(sayCard().dataset.mouth).toBe('chatterbox');
+    expect(sayCard().dataset.voice).toBe('chatterbox');
+  });
+
+  it('polls the ear health every 5 s while the page shows', async () => {
+    await mount();
+    await settle();
+    expect(hearApi.hearHealth).toHaveBeenCalledTimes(1);
+    expect(diagram().dataset.ear).toBe('ready');
+
+    await act(async () => {
+      vi.advanceTimersByTime(5000);
+    });
+    await settle();
+    expect(hearApi.hearHealth).toHaveBeenCalledTimes(2);
+    expect(hearApi.hearHealth).toHaveBeenLastCalledWith('http://127.0.0.1:7895');
+  });
+
+  it('keeps the "What is spoken" explainer closed until its summary is clicked', async () => {
+    await mount();
+    await settle();
+    const details = container.querySelector<HTMLDetailsElement>('details')!;
+    expect(details).not.toBeNull();
+    expect(details.open).toBe(false);
+    const summary = details.querySelector('summary')!;
+    expect(summary.textContent).toBe('What is spoken');
+    const text = details.textContent ?? '';
+    expect(text).toContain('Only replies that finish in the thread you are viewing');
+    expect(text).toContain('Never history on screen, never your own messages');
+    expect(text).toContain('600 characters at a sentence end');
+    expect(text).toContain('30 s for Piper and 600 s on Chatterbox');
+    expect(text).toContain('Stops when you send, switch thread, mute');
+    expect(text).toContain('mic button in the composer dictates');
+
+    await act(async () => summary.click());
+    expect(details.open).toBe(true);
   });
 });

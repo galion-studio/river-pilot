@@ -19,6 +19,8 @@ export interface VoiceSettings {
   autoSpeak: boolean;
   /** Loopback URL of the voice service. */
   url: string;
+  /** Loopback URL of the hear (Vosk ear) service, default http://127.0.0.1:7895. */
+  hearUrl: string;
 }
 
 export const VOICE_DEFAULTS: VoiceSettings = {
@@ -28,6 +30,7 @@ export const VOICE_DEFAULTS: VoiceSettings = {
   voice: 'en_US-ljspeech-medium',
   autoSpeak: false,
   url: 'http://127.0.0.1:7891',
+  hearUrl: 'http://127.0.0.1:7895',
 };
 
 const KEY = 'riverPilot.voice.v1';
@@ -68,9 +71,9 @@ export const voiceStore = {
 };
 
 /**
- * Whether `value` is a loopback http URL the voice service may be reached at:
- * http://localhost, http://[::1] or http://127.x.x.x, any port. Plain http
- * only: the app's CSP allows http loopback origins, not https.
+ * Whether `value` is a loopback http URL the voice or hear service may be
+ * reached at: http://localhost, http://[::1] or http://127.x.x.x, any port.
+ * Plain http only: the app's CSP allows http loopback origins, not https.
  */
 export function isLoopbackUrl(value: string): boolean {
   try {
@@ -94,4 +97,9 @@ export function isLoopbackUrl(value: string): boolean {
 /** The URL the window may call: the saved one when it is loopback, else the default. */
 export function voiceUrl(url: string): string {
   return isLoopbackUrl(url) ? url.trim() : VOICE_DEFAULTS.url;
+}
+
+/** The hear (Vosk ear) URL the window may call: the saved one when it is loopback, else the default. */
+export function voiceHearUrl(url: string): string {
+  return isLoopbackUrl(url) ? url.trim() : VOICE_DEFAULTS.hearUrl;
 }

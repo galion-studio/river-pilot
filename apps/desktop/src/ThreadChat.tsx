@@ -1,6 +1,7 @@
 import {
   createContext,
   Fragment,
+  type CSSProperties,
   memo,
   useCallback,
   useContext,
@@ -51,6 +52,12 @@ import { declaredNeedId, latestHumanItem } from './needNavigation';
 import { MessageMeta } from './MessageMeta';
 import { AfterTurnRow } from './AfterTurnRow';
 import { MentionTextarea } from './MentionTextarea';
+import { VoiceSessionButton } from './VoiceSessionButton';
+import { hear } from './hearClient';
+import { type Clip, canRecord, recordUntilStopped } from './voiceRecorder';
+import { registerSendPrompt, sendPromptTo } from './voiceSend';
+import { setSessionThreadSource } from './voiceSession';
+import { voiceHearUrl, voiceStore } from './voiceState';
 import {
   backgroundWorkWaiting,
   idleBlockReason,
@@ -327,6 +334,108 @@ type ThreadProps = {
 const none: ReadonlySet<string> = new Set();
 const waitsForTurn = (message: PendingSend) =>
   message.delivery === 'queue' && message.state !== 'failed';
+
+/** How long one press of the composer's dictate button listens before it stops itself. */
+const DICTATE_MAX_MS = 15_000;
+/** Said in the composer when this window cannot open a microphone at all. */
+const NO_MIC_HINT = 'No microphone here.';
+/** Said in the composer when the ear service answers nothing. */
+const EAR_OFF_HINT = 'The ear is not running — start it with voice\\start-hear.ps1.';
+
+/** What the composer's dictate button is doing: nothing, recording, or hearing the clip. */
+type DictationPhase = 'idle' | 'listening' | 'hearing';
+
+/** The handle `recordUntilStopped` gives for a live recording. */
+type DictationRecording = Awaited<ReturnType<typeof recordUntilStopped>>;
+
+/** One press of the dictate button: the recording it opened, and how it ended. */
+interface DictationRun {
+  /** The handle `recordUntilStopped` is opening or has opened; null while it opens. */
+  rec: DictationRecording | null;
+  /** Stop was pressed while the microphone was still opening. */
+  stopWanted: boolean;
+  /** This view unmounted: whatever the ear answers is dropped. */
+  cancelled: boolean;
+  /** The 15 s cap that ends the dictation by itself. */
+  cap: ReturnType<typeof setTimeout> | undefined;
+}
+
+/**
+ * The composer text after `text` (a transcript from the ear) is appended to
+ * `draft`: one space joins them, no space is added after one the draft already
+ * ends with (a space or a line break), and a blank transcript leaves the
+ * draft exactly as it was. A dictation only edits the draft; it never sends.
+ */
+export function insertDictatedText(draft: string, text: string): string {
+  const spoken = text.trim();
+  if (!spoken) return draft;
+  if (!draft) return spoken;
+  return /\s$/.test(draft) ? `${draft}${spoken}` : `${draft} ${spoken}`;
+}
+
+/**
+ * Hears one recorded clip with the ear the Voice settings name: the
+ * transcript, or null when there is no clip or the ear answered nothing (it
+ * is not running, or the request failed).
+ */
+export async function hearClip(clip: Clip | null): Promise<string | null> {
+  if (!clip) return null;
+  try {
+    return await hear(voiceHearUrl(voiceStore.get().hearUrl), clip.wav);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Wires the focused chat to the voice bench: the voice-to-voice session posts
+ * the prompt it heard through `registerSendPrompt` (the outbox `submit` the
+ * composer's Send makes, `delivery: 'steer'`, without reading or clearing this
+ * draft) and waits for the reply in this thread's transcript cache. Returns
+ * the disconnect; ThreadChat calls it from one effect while the chat is focused.
+ */
+export function connectComposerVoice(threadId: string, transcripts: TranscriptCache): () => void {
+  registerSendPrompt((text) => sendPromptTo(threadId, text));
+  setSessionThreadSource({ activeThread: () => threadId, transcripts });
+  return () => {
+    registerSendPrompt(null);
+    setSessionThreadSource(null);
+  };
+}
+
+// The composer's voice controls are styled inline: their look lives here, not
+// in a stylesheet this file does not own.
+/** Keeps the session toggle at the left of the footer row, the send cluster at the right. */
+const VOICE_SESSION_SLOT_STYLE: CSSProperties = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  marginRight: 'auto',
+};
+/** The dictate button while it listens: the red of a recording. */
+const DICTATE_ACTIVE_STYLE: CSSProperties = { background: 'var(--hover)', color: 'var(--error)' };
+const DICTATE_STATUS_STYLE: CSSProperties = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: '6px',
+  color: 'var(--muted)',
+  fontSize: '11px',
+  whiteSpace: 'nowrap',
+};
+const DICTATE_HINT_STYLE: CSSProperties = { color: 'var(--muted)', fontSize: '11px' };
+const DICTATE_LEVEL_TRACK_STYLE: CSSProperties = {
+  display: 'inline-block',
+  width: '42px',
+  height: '4px',
+  borderRadius: '2px',
+  background: 'var(--border)',
+  overflow: 'hidden',
+};
+const DICTATE_LEVEL_FILL_STYLE: CSSProperties = {
+  display: 'block',
+  height: '100%',
+  borderRadius: '2px',
+  background: 'var(--accent)',
+};
 
 /**
  * `value`, or the copy already returned while its contents are the same, so
@@ -1449,6 +1558,122 @@ function ThreadChatInner({
     draftRef.current = draft;
     attachmentsRef.current = attachments;
   }, [draft, attachments]);
+
+  // Voice in the composer: the dictate button turns speech into draft text,
+  // and the session toggle beside it talks to this thread. The focused chat
+  // is the one a voice prompt goes to and the one whose transcript cache a
+  // spoken reply is awaited in; both connections end with this view.
+  useEffect(() => {
+    if (!focused) return;
+    return connectComposerVoice(thread.id, transcripts);
+  }, [focused, thread.id, transcripts]);
+
+  /** What the dictate button is doing: nothing, listening on the mic, or hearing the clip. */
+  const [dictation, setDictation] = useState<DictationPhase>('idle');
+  /** The last level the microphone reported, 0..1, drawn in the composer's tiny meter. */
+  const [dictLevel, setDictLevel] = useState(0);
+  /** What the composer says about the last dictation that could not hear a word. */
+  const [dictHint, setDictHint] = useState<string>();
+  /** The dictation under way; null when none is. */
+  const dictationRun = useRef<DictationRun | null>(null);
+  useEffect(
+    () => () => {
+      const run = dictationRun.current;
+      dictationRun.current = null;
+      if (!run) return;
+      run.cancelled = true;
+      if (run.cap !== undefined) clearTimeout(run.cap);
+      run.rec?.cancel();
+    },
+    [],
+  );
+
+  /**
+   * Ends the dictation in `run`: stops the microphone, hears the clip with the
+   * ear, and appends what was said to the draft. Nothing is sent. A microphone
+   * still opening is told to stop the moment it has opened.
+   */
+  const finishDictation = async (run: DictationRun) => {
+    if (dictationRun.current !== run) return;
+    if (run.cap !== undefined) {
+      clearTimeout(run.cap);
+      run.cap = undefined;
+    }
+    const rec = run.rec;
+    if (!rec) {
+      run.stopWanted = true;
+      return;
+    }
+    run.rec = null;
+    setDictation('hearing');
+    setDictLevel(0);
+    const clip = await rec.stop().catch(() => null);
+    if (run.cancelled) return;
+    dictationRun.current = null;
+    if (!clip) {
+      setDictation('idle');
+      return;
+    }
+    const text = await hearClip(clip);
+    if (run.cancelled) return;
+    setDictation('idle');
+    if (text === null) {
+      setDictHint(EAR_OFF_HINT);
+      return;
+    }
+    setDictHint(undefined);
+    const draft = composerDraft(thread).text;
+    const next = insertDictatedText(draft, text);
+    if (next !== draft) setDraft(next);
+  };
+
+  /**
+   * One press of the dictate button: it starts listening (or says why it
+   * cannot), with a 15 s cap; a press while listening stops it and lets the
+   * ear write what was said into the end of the draft.
+   */
+  const dictate = () => {
+    if (dictation === 'listening') {
+      const run = dictationRun.current;
+      if (run) void finishDictation(run);
+      return;
+    }
+    if (dictation !== 'idle') return;
+    setDictHint(undefined);
+    if (!canRecord()) {
+      setDictHint(NO_MIC_HINT);
+      return;
+    }
+    const run: DictationRun = { rec: null, stopWanted: false, cancelled: false, cap: undefined };
+    dictationRun.current = run;
+    setDictation('listening');
+    setDictLevel(0);
+    void recordUntilStopped((level) => {
+      if (!run.cancelled) setDictLevel(level);
+    }).then(
+      (rec) => {
+        if (run.cancelled) {
+          rec.cancel();
+          return;
+        }
+        run.rec = rec;
+        if (run.stopWanted) {
+          void finishDictation(run);
+          return;
+        }
+        run.cap = setTimeout(() => {
+          run.cap = undefined;
+          void finishDictation(run);
+        }, DICTATE_MAX_MS);
+      },
+      () => {
+        if (dictationRun.current === run) dictationRun.current = null;
+        if (run.cancelled) return;
+        setDictation('idle');
+        setDictLevel(0);
+      },
+    );
+  };
   const busy = thread.status === 'running' || thread.status === 'waiting';
   const sending = pending.some((message) => message.state !== 'failed');
   const closedKey = `river-pilot:report:${thread.id}:closed`;
@@ -2774,6 +2999,9 @@ function ThreadChatInner({
             )}
           </div>
           <div className="composer-footer">
+            <div style={VOICE_SESSION_SLOT_STYLE}>
+              <VoiceSessionButton />
+            </div>
             <ResumeThread thread={thread} fail={fail} />
             {devDebug && inlineTabStatusEnabled && suggestionDebug && (
               <button
@@ -2845,6 +3073,55 @@ function ThreadChatInner({
                   strokeLinejoin="round"
                 />
                 {/* SPDX-SnippetEnd */}
+              </svg>
+            </button>
+            {dictHint !== undefined && (
+              <span role="status" style={DICTATE_HINT_STYLE}>
+                {dictHint}
+              </span>
+            )}
+            {dictation !== 'idle' && (
+              <span role="status" style={DICTATE_STATUS_STYLE}>
+                {dictation === 'listening' && (
+                  <span aria-hidden="true" style={DICTATE_LEVEL_TRACK_STYLE}>
+                    <span
+                      style={{
+                        ...DICTATE_LEVEL_FILL_STYLE,
+                        width: `${Math.round(Math.min(1, Math.max(0, dictLevel)) * 100)}%`,
+                      }}
+                    />
+                  </span>
+                )}
+                {dictation === 'listening' ? 'Listening…' : 'Hearing…'}
+              </span>
+            )}
+            <button
+              type="button"
+              className="dictate round"
+              aria-label="Dictate with the microphone"
+              aria-pressed={dictation === 'listening'}
+              title="Dictate: your speech becomes text in the prompt"
+              style={dictation === 'listening' ? DICTATE_ACTIVE_STYLE : undefined}
+              onClick={dictate}
+            >
+              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">
+                <rect x="6" y="1.5" width="4" height="8" rx="2" fill="currentColor" />
+                <path
+                  d="M3.5 7.5a4.5 4.5 0 0 0 9 0"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.3"
+                  strokeLinecap="round"
+                />
+                <line
+                  x1="8"
+                  y1="12"
+                  x2="8"
+                  y2="14"
+                  stroke="currentColor"
+                  strokeWidth="1.3"
+                  strokeLinecap="round"
+                />
               </svg>
             </button>
             <button

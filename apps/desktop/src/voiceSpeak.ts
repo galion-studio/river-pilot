@@ -1,8 +1,9 @@
 /**
  * Voice for River Pilot: speaking the active thread's finished replies aloud
  * through the loopback voice service. The Voice settings (`voiceState.ts`) say
- * whether to: `autoSpeak` on, the mic not `muted`, a loopback `url`. One reply
- * plays at a time: the next stops the one before it. Every failure is
+ * whether to: `autoSpeak` on, the mic not `muted`, a loopback `url`. A reply
+ * the user asks for by hand (`speakNow`) needs only a loopback `url`. One
+ * reply plays at a time: the next stops the one before it. Every failure is
  * swallowed — a silent reply is better than a window that complains.
  */
 import type { TranscriptCache } from './transcripts';
@@ -104,6 +105,17 @@ export function stopSpeaking(): void {
   release();
 }
 
+/**
+ * Whether a reply is being spoken right now: its audio is playing, or its
+ * /say request is still being made. Read from the one player and the one
+ * request this module keeps — no separate flag to drift out of step. A reply
+ * that has played to its end, was stopped, failed to fetch, or whose play
+ * was refused is not speaking.
+ */
+export function isSpeaking(): boolean {
+  return player !== undefined || inflight !== undefined;
+}
+
 /** Whether `settings` ask for a reply to be spoken: autoSpeak on, the mic not muted, a loopback url. */
 export function shouldSpeak(settings: VoiceSettings): boolean {
   return settings.autoSpeak && !settings.muted && isLoopbackUrl(settings.url);
@@ -115,14 +127,24 @@ export function autoSpeakOn(): boolean {
 }
 
 /**
- * Speaks `text` aloud through the loopback voice service when `autoSpeak` is
- * on, the mic is not muted and `url` is loopback. A reply already playing
- * stops before the next starts. Nothing is said, and nothing thrown, when the
- * settings say no or the service is away.
+ * Whether `settings` name a loopback voice service a forced reply may be said
+ * through. `voiceUrl` falls back to the default service for anything else, so
+ * the configured URL itself must be loopback too: a non-loopback setting says
+ * nothing rather than quietly using the default mouth.
  */
-export async function speak(text: string): Promise<void> {
+function loopbackVoice(settings: VoiceSettings): boolean {
+  return isLoopbackUrl(settings.url) && isLoopbackUrl(voiceUrl(settings.url));
+}
+
+/**
+ * Speaks `text` when `gate` allows it, through the one player and the one
+ * request. A reply already playing stops before the next starts, a stop drops
+ * both, and a gate that says no before — or while — the reply is being made
+ * drops it. Nothing is thrown.
+ */
+async function say(text: string, gate: () => boolean): Promise<void> {
   const said = speakText(text);
-  if (!said || !autoSpeakOn()) return;
+  if (!said || !gate()) return;
   const settings = voiceStore.get();
   const mine = (turn += 1);
   inflight?.abort();
@@ -130,8 +152,8 @@ export async function speak(text: string): Promise<void> {
   inflight = ac;
   const bytes = await voiceSay(voiceUrl(settings.url), said, sayWaitMs(settings), ac.signal);
   if (inflight === ac) inflight = undefined;
-  // A newer reply, a stop, or muted settings came while this one was being made.
-  if (!bytes || mine !== turn || !autoSpeakOn()) return;
+  // A newer reply, a stop, or settings that no longer allow it came while this one was being made.
+  if (!bytes || mine !== turn || !gate()) return;
   release();
   try {
     const url = URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }));
@@ -150,6 +172,33 @@ export async function speak(text: string): Promise<void> {
   } catch (error) {
     console.debug('Voice: could not play the reply', error);
   }
+}
+
+/**
+ * Speaks `text` aloud through the loopback voice service when `autoSpeak` is
+ * on, the mic is not muted and `url` is loopback. A reply already playing
+ * stops before the next starts. Nothing is said, and nothing thrown, when the
+ * settings say no or the service is away.
+ */
+export async function speak(text: string): Promise<void> {
+  await say(text, autoSpeakOn);
+}
+
+/**
+ * Speaks `text` aloud because the user asked for it (the per-reply speaker
+ * button), whatever `autoSpeak` and the mic's `muted` flag say: only something
+ * to say and a loopback `url` are needed. It shares the one pipeline with
+ * `speak`: a reply already playing stops before this one starts,
+ * `stopSpeaking` drops it, and a reply started later replaces it.
+ *
+ * The app still silences speech whenever its Voice settings stop asking for
+ * it: App.tsx subscribes to `voiceStore` and calls `stopSpeaking` the moment
+ * `shouldSpeak` turns false, so turning `autoSpeak` off or muting the mic
+ * while a forced reply plays cuts it short. That is the app's rule, not this
+ * module's: `speakNow` itself ignores both settings.
+ */
+export async function speakNow(text: string): Promise<void> {
+  await say(text, () => loopbackVoice(voiceStore.get()));
 }
 
 /** What `followReplies` remembers between effect runs: the thread and the replies handled. */

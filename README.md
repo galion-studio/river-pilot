@@ -157,7 +157,11 @@ This fork adds a local voice add-on: a loopback Piper text-to-speech service
 skill, so a thread can make a line audible. The sidebar VOICE panel, above
 Backlog, and **Settings → Voice** carry the `galion-one` product voice,
 the mic mute flag and an opt-in Chatterbox mouth;
-Piper on the CPU stays the default. On a CPU-only laptop the bench measured
+Piper on the CPU stays the default. Settings → Voice has a speaker and
+microphone test bench, replies carry a speaker button, the prompt field has a
+dictate button and a voice-to-voice session toggle (needs the local Vosk ear
+sidecar, described in [Testing the voice](docs/voice-testing.md)).
+On a CPU-only laptop the bench measured
 60 ms to first audio (median, warm) at RTF 0.077. See
 [Voice for River Pilot](docs/voice-for-river-pilot.md) for the contract, the
 measured numbers, [how to run it](docs/run-voice-locally.md) beside an installed River Pilot.

@@ -1,11 +1,18 @@
 import { useEffect, useState } from 'react';
-import { SettingsGroup } from './settingsSearch';
+import { hearHealth, type HearHealth } from './hearClient';
+import { SettingsGroup, SettingsMore } from './settingsSearch';
 import { voiceHealth, voiceSetMic, type VoiceHealth } from './voiceApi';
+import { VoiceFlowDiagram } from './VoiceFlowDiagram';
 import { VOICE_PERSONAS } from './voicePersonas';
-import { isLoopbackUrl, voiceStore, voiceUrl } from './voiceState';
+import { isLoopbackUrl, voiceHearUrl, voiceStore, voiceUrl } from './voiceState';
+import { VoiceTestMic } from './VoiceTestMic';
+import { VoiceTestSay } from './VoiceTestSay';
 
 /** How often the page asks the loopback voice service whether it is up. */
 const HEALTH_POLL_MS = 3000;
+
+/** How often the page asks the loopback ear service (Vosk) whether it is up. */
+const HEAR_POLL_MS = 5000;
 
 /** The mouths Settings offers: Piper on the CPU by default, Chatterbox opt-in on a GPU sidecar. */
 const MOUTHS: { value: string; name: string; detail: string }[] = [
@@ -42,10 +49,13 @@ export function VoiceSettings() {
   // the page shows the default, and a field left shows it too.
   const url = voiceUrl(settings.url);
   const [health, setHealth] = useState<VoiceHealth | null | undefined>(undefined);
+  // undefined: not asked yet; null: the ear is not reachable; object: its /health.
+  const [earHealth, setEarHealth] = useState<HearHealth | null | undefined>(undefined);
   // What the URL field holds while it is being typed, and the saved URL it was
   // typed over: a URL saved elsewhere shows here in place of a stale draft.
   const [draft, setDraft] = useState<{ base: string; value: string } | null>(null);
   const urlDraft = draft !== null && draft.base === url ? draft.value : url;
+  const hearUrl = voiceHearUrl(settings.hearUrl);
 
   // Readiness is the service's `/health`, polled while the page shows.
   useEffect(() => {
@@ -62,6 +72,30 @@ export function VoiceSettings() {
       window.clearInterval(timer);
     };
   }, [url]);
+
+  // The ear (Vosk sidecar) is polled the same way; nothing is known before its first answer.
+  useEffect(() => {
+    let live = true;
+    const check = () => {
+      void hearHealth(hearUrl).then((answer) => {
+        if (live) setEarHealth(answer);
+      });
+    };
+    check();
+    const timer = window.setInterval(check, HEAR_POLL_MS);
+    return () => {
+      live = false;
+      window.clearInterval(timer);
+    };
+  }, [hearUrl]);
+
+  // What the flow diagram and the test cards show: the live service's mouth and
+  // voice, the polled ear, and the microphone the test card asks for itself.
+  const ear: 'ready' | 'off' | 'unknown' =
+    earHealth === undefined ? 'unknown' : earHealth?.ok ? 'ready' : 'off';
+  const mouth: 'piper' | 'chatterbox' | 'off' =
+    health?.mouth === 'chatterbox' ? 'chatterbox' : health ? 'piper' : 'off';
+  const voice = health?.voice ?? settings.voice;
 
   const urlOk = isLoopbackUrl(urlDraft);
   // Typing only holds the draft: saving each prefix of a URL as it is typed sent
@@ -91,6 +125,26 @@ export function VoiceSettings() {
       <p className="muted voice-status" role="status" data-search="voice.status service health">
         {serviceLine(health)}
       </p>
+      <div
+        className="voice-bench"
+        data-search="voice.test test the voice bench diagram speaker microphone say phrase"
+      >
+        <h3 className="voice-test-title" style={{ margin: 0, fontSize: 13, fontWeight: 600 }}>
+          Test the voice
+        </h3>
+        <VoiceFlowDiagram mic="unknown" ear={ear} mouth={mouth} voice={voice} />
+        <div className="voice-tests" style={{ display: 'flex', flexWrap: 'wrap', gap: 16 }}>
+          <div style={{ flex: '1 1 280px', minWidth: 0 }}>
+            <VoiceTestSay url={url} mouth={mouth} voice={voice} />
+          </div>
+          <div style={{ flex: '1 1 280px', minWidth: 0 }}>
+            <VoiceTestMic hearUrl={hearUrl} />
+          </div>
+        </div>
+        <p className="muted voice-ear-hint" style={{ margin: 0, fontSize: 11 }}>
+          Ear on {hearUrl} — start it with voice\start-hear.ps1.
+        </p>
+      </div>
       <label data-search="voice.url service url loopback">
         <span>Service URL</span>
         <input
@@ -202,6 +256,23 @@ export function VoiceSettings() {
       <p className="muted">
         Reads each finished reply through the voice service. Saved on this device.
       </p>
+      <SettingsMore summary="What is spoken">
+        <ul
+          className="muted voice-spoken"
+          style={{ margin: 0, paddingLeft: 18, display: 'grid', gap: 2 }}
+        >
+          <li>Only replies that finish in the thread you are viewing, each spoken once.</li>
+          <li>Never history on screen, never your own messages, never background replies.</li>
+          <li>
+            Cut to 600 characters at a sentence end; [tags] are stripped and whitespace flattened.
+          </li>
+          <li>Waits 30 s for Piper and 600 s on Chatterbox.</li>
+          <li>Stops when you send, switch thread, mute, untick this box, or press Stop.</li>
+          <li>
+            The mic button in the composer dictates; the session button there starts voice-to-voice.
+          </li>
+        </ul>
+      </SettingsMore>
     </SettingsGroup>
   );
 }

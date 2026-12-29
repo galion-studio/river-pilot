@@ -253,6 +253,9 @@ port) — in `apps/desktop/src-tauri/tauri.conf.json`, both `devCsp` and `csp`.
   the page shows: `Voice service ready · version <v> · mouth <mouth>`,
   `Voice service offline`, or `Checking the voice service…` before the first
   answer.
+- **Test the voice** (wave 6) — the **Voice flow** diagram, the **Speaker
+  test** and the **Microphone test** cards, and a hint naming the ear URL;
+  described in [Testing the voice](voice-testing.md) and below.
 - **Service URL** — a text field that only takes a loopback address
   (`localhost`, `127.x.x.x` or `::1`); a bad value is flagged and the saved
   URL falls back to the last good one. Saved on this device.
@@ -263,7 +266,9 @@ port) — in `apps/desktop/src-tauri/tauri.conf.json`, both `devCsp` and `csp`.
   ("GPU sidecar, opt-in"), with the **Voice** label text field under it.
 - **Microphone** — the Mute mic / Unmute mic button and a line saying whether
   the voice interface listens; the same switch as the sidebar panel.
-- **Speak replies aloud** — the `autoSpeak` checkbox, off by default.
+- **Speak replies aloud** — the `autoSpeak` checkbox, off by default, with a
+  closed **What is spoken** explainer under it (the same text as the block
+  below).
 
 Everything on the page is written to the device-local `voiceStore`; nothing
 here is written to River Pilot's config or to the daemon.
@@ -290,6 +295,18 @@ is flattened and cut to `SPEAK_LIMIT` (600) characters at a sentence end.
 `chatterbox` (`sayWaitMs`, `CLONE_WAIT_MS`); the WAV plays from a blob URL and
 a reply already playing stops before the next starts.
 
+**What is spoken.** With **Speak replies aloud** ON (Settings → Voice), every
+assistant reply that **finishes** in the thread you are viewing is sent to
+`/say` and played once: the text is cut to 600 characters at a sentence end,
+whitespace flattened, `[tags]` stripped. Never history on screen, never your
+own messages, never background prose. Stopped when you send, switch thread,
+mute the mic, turn the checkbox off, or press Stop — the per-reply **Stop
+speaking** button, or **Stop voice-to-voice session** while a session runs.
+Waits 30 s for Piper, 600 s on the Chatterbox mouth. The
+microphone mute flag alone records nothing: the voice service has no ear.
+Microphone capture exists only in the test bench, the composer's dictate
+button and the voice-to-voice session (which needs the Vosk ear sidecar).
+
 The reply being played stops when the mic is muted, when `autoSpeak` is
 turned off (or the URL stops being loopback), when the user sends a message in
 the active thread, and when the selected thread changes (wave 5, uncommitted
@@ -298,6 +315,64 @@ on top of `b1122e4`). In the UI lab against a real Piper service the service's
 off, 2 → 2 with the mic muted and 2 → 2 on the thread's old history
 (`W5-AUTOSPEAK-LIVE.md`; a browser page on the lab's fake host, not a Tauri
 window).
+
+### The voice test bench and talking to it
+
+Wave 6 adds a test bench in Settings and three ways to talk to the voice from a
+thread. The full user page is [Testing the voice](voice-testing.md); in short:
+
+- **Settings → Voice → Test the voice** has three pieces:
+  - the **Speaker test** — type a phrase or pick a preset, press **Play**:
+    `POST /say` → a 24 kHz WAV → played in the window; the status line shows
+    the WAV's duration, the mouth and voice, and the round-trip time in ms;
+  - the **Microphone test** — press **Test the microphone** and speak (up to
+    6 s): a live level bar, a verdict of **Speech detected** (peak above 5 %)
+    or **Only silence or background noise**, and, when the ear is running,
+    **Vosk heard: "…"**. With no ear the test still measures the level and
+    reports silence or speech; only transcription needs the ear;
+  - the **Voice flow** diagram — six boxes `Mic → VAD → Ear → Thread → Mouth →
+    Speaker`, each with a status dot: green (`ok`) for a live stage, red
+    (`off`) for one that is off, grey (`unknown`) before it is known. Ear
+    follows the ear's `/health` (polled every 5 s), Thread is always green,
+    Mouth and Speaker follow the voice service (the mouth box names `Piper` or
+    `Chatterbox` with the voice label). Mic and VAD follow a microphone state
+    the component accepts, but the Settings page passes it as unknown in this
+    wave, so those two dots stay grey.
+- **The speaker button after a reply** — a small button beside **Copy** on
+  every finished assistant reply (aria-label **Speak this reply**); it speaks
+  that reply once regardless of the **Speak replies aloud** checkbox; click
+  again (**Stop speaking**) to stop.
+- **The microphone button in the prompt field** (aria-label **Dictate with
+  the microphone**) records 15 s or until clicked again, sends the clip to the
+  ear, and **appends the transcript to the draft without sending it**.
+- **Start voice-to-voice session** (beside the prompt field) runs the whole
+  loop hands-free: listening (speech = level above 5 %) → 700 ms below 2 %
+  ends the turn → ear → text sent to the active thread → the thread answers
+  → the reply is spoken → listening again. A level above 8 % while the reply
+  speaks stops it (barge-in) and listens again. Press the button again to
+  stop. It needs the ear running and a thread open; at start it un-mutes the
+  mic flag, and it speaks each reply itself with `speakNow` (so it works with
+  the checkbox either way; `autoSpeak` is left as you set it).
+
+The ear is a loopback Vosk sidecar in the nest, outside this repository:
+`voice\hear\hear_server.py`, started by `voice\start-hear.ps1`, listening on
+`127.0.0.1:7895` (`HEAR_ADDR` moves it; loopback only). `GET /health` reports
+`{"ok":true,"service":"river-pilot-hear","state":"ready","model":"…"}` and
+`POST /hear` with a WAV body answers `{"ok":true,"text":"…"}`. The app
+reads its URL from the device-local settings (`hearUrl`, default
+`http://127.0.0.1:7895`; a non-loopback value falls back to the default).
+
+**What is spoken.** With **Speak replies aloud** ON (Settings → Voice), every
+assistant reply that **finishes** in the thread you are viewing is sent to
+`/say` and played once: the text is cut to 600 characters at a sentence end,
+whitespace flattened, `[tags]` stripped. Never history on screen, never your
+own messages, never background prose. Stopped when you send, switch thread,
+mute the mic, turn the checkbox off, or press Stop — the per-reply **Stop
+speaking** button, or **Stop voice-to-voice session** while a session runs.
+Waits 30 s for Piper, 600 s on the Chatterbox mouth. The
+microphone mute flag alone records nothing: the voice service has no ear.
+Microphone capture exists only in the test bench, the composer's dictate
+button and the voice-to-voice session (which needs the Vosk ear sidecar).
 
 ### Personas
 

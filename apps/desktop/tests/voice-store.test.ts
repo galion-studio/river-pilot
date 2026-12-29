@@ -100,6 +100,21 @@ describe('voiceUrl', () => {
   });
 });
 
+describe('voiceHearUrl', () => {
+  it('keeps a loopback URL, trimmed', () => {
+    expect(state.voiceHearUrl('http://127.0.0.1:7995')).toBe('http://127.0.0.1:7995');
+    expect(state.voiceHearUrl('  http://localhost:7895/  ')).toBe('http://localhost:7895/');
+    expect(state.voiceHearUrl('http://[::1]:7895')).toBe('http://[::1]:7895');
+  });
+
+  it('falls back to the default for a junk URL', () => {
+    expect(state.VOICE_DEFAULTS.hearUrl).toBe('http://127.0.0.1:7895');
+    expect(state.voiceHearUrl('http://example.com:7895')).toBe(state.VOICE_DEFAULTS.hearUrl);
+    expect(state.voiceHearUrl('not a url')).toBe(state.VOICE_DEFAULTS.hearUrl);
+    expect(state.voiceHearUrl('')).toBe(state.VOICE_DEFAULTS.hearUrl);
+  });
+});
+
 describe('voiceStore', () => {
   it('starts on the defaults when nothing is saved', () => {
     expect(state.voiceStore.get()).toEqual(state.VOICE_DEFAULTS);
@@ -107,6 +122,7 @@ describe('voiceStore', () => {
       muted: true,
       persona: 'galion-one',
       url: 'http://127.0.0.1:7891',
+      hearUrl: 'http://127.0.0.1:7895',
     });
   });
 
@@ -166,6 +182,41 @@ describe('voiceStore', () => {
     vi.resetModules();
     const corrupt = await import('../src/voiceState');
     expect(corrupt.voiceStore.get()).toEqual(corrupt.VOICE_DEFAULTS);
+  });
+
+  it('fills the default hearUrl for a saved record that predates the ear', async () => {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        muted: false,
+        persona: 'another-persona',
+        mouth: 'chatterbox',
+        voice: 'en_US-ljspeech-medium',
+        autoSpeak: true,
+        url: 'http://localhost:7891',
+      }),
+    );
+    vi.resetModules();
+    const older = await import('../src/voiceState');
+    expect(older.voiceStore.get()).toEqual({
+      muted: false,
+      persona: 'another-persona',
+      mouth: 'chatterbox',
+      voice: 'en_US-ljspeech-medium',
+      autoSpeak: true,
+      url: 'http://localhost:7891',
+      hearUrl: 'http://127.0.0.1:7895',
+    });
+  });
+
+  it('round-trips hearUrl and persists it beside the mouth URL', () => {
+    state.voiceStore.set({ hearUrl: 'http://localhost:7895' });
+    expect(state.voiceStore.get().hearUrl).toBe('http://localhost:7895');
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null') as unknown;
+    expect(saved).toMatchObject({
+      url: 'http://127.0.0.1:7891',
+      hearUrl: 'http://localhost:7895',
+    });
   });
 });
 
