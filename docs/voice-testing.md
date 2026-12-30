@@ -236,6 +236,17 @@ pause; the ear writes it, the thread answers, the voice reads the reply."
 | The window asks for microphone permission | the first recording in the window; or access was denied | allow microphone access for the River Pilot window; after a denial the mic test shows `Nothing was recorded.`. `This window cannot record (no microphone access here).` means the window has no microphone API |
 | A non-loopback URL | the Service URL field only takes a loopback address (`http://localhost`, `http://127.x.x.x`, `http://[::1]`, any port, no path) | use a loopback address; a bad value is flagged and the saved URL falls back to the last good one (default `http://127.0.0.1:7891`). A non-loopback `hearUrl` is ignored in favour of `http://127.0.0.1:7895`. The services themselves also refuse to bind a non-loopback address |
 
+## Mouths
+
+Warm Piper is the default mouth. The opt-in Chatterbox mouth is not tied to
+one sidecar model: any local sidecar that speaks the same loopback HTTP
+protocol works (the `/say` request and 24 kHz mono WAV answer described in
+[Voice for River Pilot](voice-for-river-pilot.md)). One CPU-only option is
+ResembleAI's [chatterbox-nano](https://huggingface.co/ResembleAI/chatterbox-nano)
+(MIT, 110M parameters). It runs without a GPU, but it synthesises a whole
+utterance at a time, so on a laptop CPU a short line can take from a few
+seconds to tens of seconds.
+
 ## Credits
 
 The ear is **Vosk** (Apache-2.0, Alpha Cephei) through `libvosk`, wrapped by
