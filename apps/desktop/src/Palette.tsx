@@ -694,7 +694,11 @@ export function Palette({
       return named.length ? [...all, ...named] : all;
     }
     // This computer's own GPU leads the list, under LOCAL.
-    const local = all.filter((row) => isLocalModel(row.model));
+    // The local rows always sit under the LOCAL heading, even when they are recent or the
+    // thread's own model (models.ts marks those rows 'recent'; the quick list clears this again).
+    const local = all
+      .filter((row) => isLocalModel(row.model))
+      .map((row) => ({ ...row, group: LOCAL_GROUP_NAME, section: LOCAL_SECTION }));
     const rest = all.filter((row) => !isLocalModel(row.model));
     const seen = new Set<string>();
     // Keep each offer together, in the same order as its sign-in card and Try it chip.
