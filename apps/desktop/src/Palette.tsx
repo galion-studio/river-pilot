@@ -4,6 +4,22 @@ import { useChatgpt, useSignIn } from './ChatgptControls';
 import { DaemonCapabilities } from './hooks';
 import { EffortSlider } from './EffortSlider';
 import { imeKey } from './keys';
+import {
+  isLocalModel,
+  LOCAL_DOWN_ROW,
+  LOCAL_GROUP_NAME,
+  LOCAL_LLM_URL,
+  LOCAL_PROBE_ENABLED,
+  LOCAL_SECTION,
+  LOCAL_SUBTITLE,
+  localDisplayName,
+  localModelOption,
+  localName,
+  localNameMatches,
+  localProvider,
+  probeLocalModels,
+  type LocalModel,
+} from './localModels';
 import { focusedComposer } from './splitView';
 import { useModelAvailability } from './model-availability';
 import { offersNoModels, useModelCatalog } from './model-catalog';
@@ -25,6 +41,7 @@ import {
   onePerGroup,
   olderModels,
   rankModels,
+  rememberEfforts,
   type ModelRow,
 } from './models';
 import { usePresets } from './ProviderSettings';
@@ -362,8 +379,39 @@ function OfferPill({
 
 type Row = ModelRow;
 
+/** The LOCAL heading's note beside its name: not upper-cased, quiet, as the rows' notes read. */
+const LOCAL_NOTE_STYLE = {
+  marginRight: 'auto',
+  marginLeft: 6,
+  textTransform: 'none',
+  letterSpacing: 'normal',
+  fontSize: 11,
+  fontWeight: 400,
+  color: 'var(--muted)',
+} as const;
+
 function servedId({ model }: Row) {
   return model.model ?? model.id.slice(model.id.indexOf('/') + 1);
+}
+
+/**
+ * Why a model of this computer's local llama-server cannot be applied now, or
+ * `null` when it can: the server must answer with that model, and a provider
+ * of this computer's configuration must serve it, since a thread stores the
+ * reference `<provider>/<model>` the daemon routes by provider id.
+ */
+async function localUnavailable(
+  model: Partial<ModelOption> & { id: string },
+  providers: readonly string[] | null,
+): Promise<string | null> {
+  const provider = model.provider ?? '';
+  if (providers && !providers.includes(provider))
+    return `No provider of this configuration serves the local server at ${LOCAL_LLM_URL}/v1. Add one in Settings (Add provider, OpenAI-compatible, base URL ${LOCAL_LLM_URL}/v1), then choose the model again.`;
+  const id = model.model ?? model.id;
+  const served = await probeLocalModels();
+  if (!served.some((entry) => entry.id === id))
+    return `The local server at ${LOCAL_LLM_URL} is not answering with ${id}. Start it (models\\start-local-llm.ps1), then choose the model again.`;
+  return null;
 }
 
 /**
@@ -473,6 +521,8 @@ export function Palette({
   /** The data sharing check the user gave in the menu, and whether its words changed. */
   const [consent, setConsent] = useState<SharingConsent | null>(null);
   const [sharingChanged, setSharingChanged] = useState(false);
+  /** The local server's models as the dialog opened: `null` until it answers, `[]` when down. */
+  const [localModels, setLocalModels] = useState<LocalModel[] | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const modelButton = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -496,6 +546,18 @@ export function Palette({
   /** Owns the wait of a choice for a thread being created: closing the palette ends it. */
   const waits = useWaitOwner();
   const { list, refreshing, loading, error: loadError, refetch } = useModelCatalog(config, host);
+  // The local server on this computer is asked once per opening (the dialog mounts per open);
+  // silent until it answers, and never for a linked host's threads, whose models are its own.
+  useEffect(() => {
+    if (host || !LOCAL_PROBE_ENABLED) return;
+    let live = true;
+    void probeLocalModels().then((models) => {
+      if (live) setLocalModels(models);
+    });
+    return () => {
+      live = false;
+    };
+  }, [host]);
   const onAddProvider = addProvider ?? openProviders;
   // No model to choose, as far as the list can say: offer the user's own provider.
   const emptyList = !host && offersNoModels(list) && !refreshing && !loading?.length;
@@ -511,12 +573,31 @@ export function Palette({
     [host, list, config.providers],
   );
   const offers = useSharingOffers();
+  // The local server's models, under the provider this configuration gives that server
+  // (`llama-local`), so a choice stores the reference the daemon routes to it.
+  const localOptions = useMemo((): ModelOption[] => {
+    if (host || !localModels?.length) return [];
+    const provider = localProvider(config.providers ?? []);
+    return localModels.map((model) => localModelOption(model, provider));
+  }, [host, localModels, config.providers]);
+  // The composer's chip and the effort slider read a model's efforts by reference.
+  useEffect(() => {
+    if (localOptions.length) rememberEfforts(localOptions, host);
+  }, [localOptions, host]);
   // When a local sign-in's offer names promoted models that the catalog fetch
   // refused (e.g. `sharing_required`) or omitted, include them from the offer
   // itself so the promotion and its consent control stay reachable, without
   // duplicating models already present in the catalog.
   const catalogModels = useMemo((): ModelOption[] => {
-    const listed = list?.models ?? [];
+    const raw = list?.models ?? [];
+    // The local server's models lead the list under LOCAL, in place of any listing the
+    // catalog had of them (the server's provider is configured, so it may list them too).
+    const listed = localOptions.length
+      ? [
+          ...localOptions,
+          ...raw.filter((entry) => !localOptions.some((local) => local.id === entry.id)),
+        ]
+      : raw;
     if (host || !offers?.length) return listed;
     const missing: ModelOption[] = [];
     const added = new Set<string>();
@@ -550,7 +631,7 @@ export function Palette({
       }
     }
     return missing.length ? [...listed, ...missing] : listed;
-  }, [list, host, offers, config]);
+  }, [list, host, offers, config, localOptions]);
   const effectiveList = useMemo((): ModelList | undefined => {
     if (list) return catalogModels === list.models ? list : { ...list, models: catalogModels };
     return catalogModels.length ? { models: catalogModels, errors: [] } : undefined;
@@ -595,11 +676,30 @@ export function Palette({
       favorites,
       order,
     );
-    if (query) return all;
+    if (query) {
+      // The local models' own names count too: "Qwen3.5 0.8B MTP (local)" finds its id.
+      const named = localOptions
+        .filter(
+          (option) =>
+            !all.some((row) => row.model.id === option.id) &&
+            localNameMatches(option.model ?? option.id, query),
+        )
+        .map((option) => ({
+          model: option,
+          group: '',
+          section: '',
+          bare: true,
+          source: LOCAL_GROUP_NAME,
+        }));
+      return named.length ? [...all, ...named] : all;
+    }
+    // This computer's own GPU leads the list, under LOCAL.
+    const local = all.filter((row) => isLocalModel(row.model));
+    const rest = all.filter((row) => !isLocalModel(row.model));
     const seen = new Set<string>();
     // Keep each offer together, in the same order as its sign-in card and Try it chip.
     const groups = new Map<SharingPromotion, Row[]>();
-    for (const row of all) {
+    for (const row of rest) {
       const promotion = promotionOf(row);
       if (!promotion || seen.has(row.model.id)) continue;
       seen.add(row.model.id);
@@ -613,10 +713,10 @@ export function Palette({
         .sort((a, b) => position(a) - position(b))
         .map((row) => ({ ...row, group: promotion.label, section: `promotion:${index}` }));
     });
-    return [...free, ...all.filter((row) => !seen.has(row.model.id))];
+    return [...local, ...free, ...rest.filter((row) => !seen.has(row.model.id))];
     // `promotionOf` reads the offers and the configuration, listed here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [catalogModels, query, recent, favorites, order, offers, config, host, older]);
+  }, [catalogModels, query, recent, favorites, order, offers, config, host, older, localOptions]);
   const olderCounts = new Map<string, number>();
   if (!query)
     for (const row of ranked) {
@@ -709,11 +809,14 @@ export function Palette({
   }, [shownOfferTitles]);
   // Keep custom current and pending models available even after unfavoriting. With no
   // model listed and the thread's own one that no provider serves, that one alone goes: a
-  // favorite or a pending choice a provider may run unlisted stays.
+  // favorite or a pending choice a provider may run unlisted stays. The local server's
+  // rows lead the list, so a row kept here goes after them, never above LOCAL.
+  const leading = rows.findIndex((row) => !isLocalModel(row.model));
+  const insertAt = leading < 0 ? rows.length : leading;
   for (const id of quick ? [] : [current, selection]) {
     if (hideCurrent && id === current) continue;
     if (id && (!query || id === selection) && !rows.some((row) => row.model.id === id))
-      rows.splice(favorites.length, 0, {
+      rows.splice(insertAt + favorites.length, 0, {
         model: { id },
         group: query ? '' : 'recent',
         section: query ? '' : 'recent',
@@ -752,10 +855,12 @@ export function Palette({
     return rows[cursor]?.model.id ?? '';
   };
   const effortModel = quick ? current : (highlighted ?? current);
-  const efforts = modelEfforts(effortModel, host);
-  const selectedEffort = modelEffort(effortModel, effort, host);
+  // A model of this computer's GPU takes no reasoning effort, and runs with its own window.
+  const localEffort = localOptions.some((entry) => entry.id === effortModel);
+  const efforts = localEffort ? [] : modelEfforts(effortModel, host);
+  const selectedEffort = localEffort ? '' : modelEffort(effortModel, effort, host);
   const option = rows[cursor]?.model;
-  const windows = windowChoices(config, highlighted ?? current, providers, list);
+  const windows = windowChoices(config, highlighted ?? current, providers, effectiveList);
   /** The window the model runs with when none is chosen. */
   const defaultWindow = windows[0];
   // Before the host learned a model's default, it accepted the fallback
@@ -770,7 +875,7 @@ export function Palette({
   const selectedWindow =
     savedWindow && chosenWindow === savedWindow
       ? savedWindow
-      : retainedWindow(config, highlighted ?? current, providers, list, chosenWindow);
+      : retainedWindow(config, highlighted ?? current, providers, effectiveList, chosenWindow);
   if (!quick && windowModel !== (highlighted ?? current)) {
     setWindowModel(highlighted ?? current);
     setChosenWindow(selectedWindow);
@@ -880,15 +985,31 @@ export function Palette({
     setPhase('saving');
     setError('');
     try {
+      // A model of this computer's GPU is saved only while its server answers with it,
+      // under a provider the daemon can route: a broken reference is never saved.
+      if (isLocalModel(target.model)) {
+        const unavailable = await localUnavailable(target.model, providers);
+        if (signal.aborted) return;
+        if (unavailable) {
+          setPhase('idle');
+          setError(unavailable);
+          return;
+        }
+      }
       if (!quick && sharing && sharingChecked && (await turnOnSharing(sharing))) {
         setPhase('idle');
         return;
       }
-      const nextEffort = quick ? modelEffort(id, level, host) : selectedEffort;
+      // A model of this computer's GPU takes no reasoning effort (llama-server has none).
+      const nextEffort = quick
+        ? isLocalModel(target.model)
+          ? ''
+          : modelEffort(id, level, host)
+        : selectedEffort;
       const nextWindow = quick
         ? id === current
           ? currentWindow
-          : retainedWindow(config, id, providers, list, currentWindow)
+          : retainedWindow(config, id, providers, effectiveList, currentWindow)
         : selectedWindow;
       await choose(id, nextEffort, nextWindow, {
         signal,
@@ -1119,6 +1240,18 @@ export function Palette({
             <div className="palette-body">
               <div className="palette-list">
                 <ul id="model-options" role="listbox" aria-label="Models">
+                  {/* The local server did not answer: how to start it, in place of its models. */}
+                  {!quick && localModels?.length === 0 && !query && (
+                    <>
+                      <li className="palette-group" role="presentation">
+                        {LOCAL_GROUP_NAME}
+                        <span style={LOCAL_NOTE_STYLE}>{LOCAL_SUBTITLE}</span>
+                      </li>
+                      <li className="empty" aria-disabled="true">
+                        {LOCAL_DOWN_ROW}
+                      </li>
+                    </>
+                  )}
                   {rows.map((row, index) => {
                     const { model, group, section, bare } = row;
                     // The composer's list names a provider only to tell two rows apart.
@@ -1131,6 +1264,9 @@ export function Palette({
                           section !== rows[index - 1]?.section && (
                             <li className="palette-group" role="presentation">
                               {group}
+                              {section === LOCAL_SECTION && (
+                                <span style={LOCAL_NOTE_STYLE}>{LOCAL_SUBTITLE}</span>
+                              )}
                               {olderCounts.has(section) && toggleOlder(section, group)}
                             </li>
                           )}
@@ -1154,7 +1290,9 @@ export function Palette({
                           {/* Under its group's heading, or beside its group's name, a model shows
                     the id its provider serves. */}
                           <strong title={model.id}>
-                            {modelName(model.model && bare ? model.model : model.id)}
+                            {isLocalModel(model)
+                              ? localDisplayName(model.model ?? model.id)
+                              : modelName(model.model && bare ? model.model : model.id)}
                           </strong>
                           {/* The thread's own model joins the note beside it with a dot; with no
                     note, a dot alone would read as one left out. */}
@@ -1167,6 +1305,7 @@ export function Palette({
                               </span>
                             )}
                           {isPromoted && <span className="model-free">Free</span>}
+                          {isLocalModel(model) && <span className="model-free">GPU</span>}
                           {reason ? (
                             <small className="model-unserved">{reason}</small>
                           ) : (
@@ -1525,6 +1664,15 @@ class SharingNotSaved extends Error {
  */
 function ModelHeading({ list, id }: { list: ModelList | undefined; id: string | undefined }) {
   if (!id) return <strong className="palette-selection">Select a model</strong>;
+  const listed = list?.models.find((model) => model.id === id);
+  // A model of this computer's GPU: its own name over where it runs, not a provider's.
+  if (listed && isLocalModel(listed))
+    return (
+      <div className="palette-selection" title={id}>
+        <span className="palette-selection-from">{`Local · ${LOCAL_SUBTITLE}`}</span>
+        <strong className="palette-selection-name">{localName(listed.model ?? listed.id)}</strong>
+      </div>
+    );
   const { name, maker, provider } = modelParts(list, id);
   return (
     <div className="palette-selection" title={id}>
