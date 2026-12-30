@@ -518,6 +518,15 @@ River Pilot reads user skills from `~/.config/river-pilot/skills/<name>/SKILL.md
 To let a thread in an installed River Pilot speak, copy `skills/voice` there.
 A River Pilot built from this fork carries the skill already.
 
+## Web search
+
+River Pilot ships a `web_search` tool for agents: provider-hosted search
+for OpenAI and Claude models, Serper with your own API key (**Settings →
+Agent → Web search → Serper**), the River plan's own search where it is
+offered, or **None** to switch it off. It is the host app's feature, not part
+of the voice add-on: this fork carries River Pilot's web search as it is. See
+[Web search](web-search.md) for the modes, limits and key.
+
 ## Credits
 
 - **Piper** (`piper` CLI, `en_US-ljspeech-medium`) — MIT; the LJ Speech voice is
